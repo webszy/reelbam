@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useAuth } from '@clerk/nuxt/composables'
 import type { CheckoutResponse } from '~~/server/types/api'
-const props = defineProps<{ priceCode: string }>()
+const props = defineProps<{ priceCode: string; describedBy?: string }>()
 const { isLoaded, isSignedIn, userId } = useAuth()
 const config = useRuntimeConfig()
 const { open } = useLoginModal()
@@ -29,4 +29,17 @@ async function checkout() {
   } finally { pending.value = false }
 }
 </script>
-<template><UButton :loading="pending" :disabled="!isLoaded || !config.public.creemPaymentEnabled" @click="checkout">{{ config.public.creemPaymentEnabled ? 'Buy credits' : 'Purchases unavailable' }}</UButton><p v-if="message" role="alert" class="error">{{ message }}</p></template>
+<template>
+  <UButton
+    :loading="pending"
+    :disabled="!isLoaded || !config.public.creemPaymentEnabled"
+    :aria-busy="pending || !isLoaded"
+    :aria-describedby="describedBy"
+    :trailing-icon="config.public.creemPaymentEnabled ? 'i-lucide-arrow-up-right' : 'i-lucide-lock-keyhole'"
+    :title="config.public.creemPaymentEnabled ? undefined : 'Purchases unavailable'"
+    @click="checkout"
+  >
+    Buy credits
+  </UButton>
+  <p v-if="message" role="alert" class="error">{{ message }}</p>
+</template>
