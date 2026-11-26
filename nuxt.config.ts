@@ -12,12 +12,21 @@ export default defineNuxtConfig({
     wrangler: { configPath: './wrangler.jsonc', persistDir: './.wrangler/state/v3' },
     clerk: { secretKey: '' },
     public: {
-      siteName: 'reelbam', siteUrl: 'http://localhost:3000', siteDescription: 'Discover trending AI video templates. Customize your own in seconds.',
+      siteName: 'ReelBam', siteUrl: 'http://localhost:3000', siteDescription: 'Explore AI video templates and create videos with ReelBam.',
       clerkConfigured, creemPaymentEnabled,
       clerk: { publishableKey: '', signInUrl: '/login', signUpUrl: '/login', signInFallbackRedirectUrl: '/', signUpFallbackRedirectUrl: '/' },
     },
   },
-  app: { head: { htmlAttrs: { lang: 'en' }, viewport: 'width=device-width, initial-scale=1' } },
+  app: {
+    head: {
+      htmlAttrs: { lang: 'en' },
+      viewport: 'width=device-width, initial-scale=1',
+      link: [
+        { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg', sizes: 'any' },
+        { rel: 'apple-touch-icon', href: '/apple-touch-icon.png', sizes: '180x180' },
+      ],
+    },
+  },
   typescript: { strict: true, typeCheck: true },
   ui: { fonts: false, colorMode: false },
 })

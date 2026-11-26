@@ -6,7 +6,7 @@ const templates = listPublishedTemplates()
 
 useSeoMeta({
   title: 'Templates',
-  description: 'Published Reelbam templates. This index is a reserved route, not a marketplace.',
+  description: 'Published ReelBam templates. This index is a reserved route, not a marketplace.',
 })
 useHead({
   link: [{ rel: 'canonical', href: new URL('/templates', config.public.siteUrl).href }],

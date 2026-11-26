@@ -1,18 +1,34 @@
 <script setup lang="ts">
-const config = useRuntimeConfig()
+import { exhibitionFilms as films } from '~/utils/exhibition-films'
+
 definePageMeta({ layout: 'landing' })
+
+const config = useRuntimeConfig()
+const site = new URL('/', config.public.siteUrl)
+const canonical = ['localhost', '127.0.0.1', '[::1]'].includes(site.hostname) ? 'https://reelbam.app/' : site.href
+const title = 'ReelBam — AI Video Generator'
+const description = 'Explore AI-generated videos on ReelBam and choose a template to start creating your own.'
+const firstFilm = films[0]
+const image = firstFilm ? new URL(firstFilm.cover, canonical).href : undefined
+const imageAlt = firstFilm ? `Video preview from ${firstFilm.title}` : undefined
+
 useSeoMeta({
-  title: 'Home',
-  description: 'Discover trending AI video templates. Customize your own in seconds.',
+  title, description,
+  ogType: 'website', ogSiteName: 'ReelBam', ogTitle: title, ogDescription: description,
+  ogUrl: canonical, ogImage: image, ogImageAlt: imageAlt,
+  twitterCard: 'summary_large_image', twitterTitle: title, twitterDescription: description,
+  twitterImage: image, twitterImageAlt: imageAlt,
 })
 useHead({
+  titleTemplate: '%s',
+  meta: [{ name: 'theme-color', content: '#101110' }],
   link: [
-    { rel: 'canonical', href: new URL('/', config.public.siteUrl).href },
-    { rel: 'stylesheet', href: '/assets/css/00-0zhda6xe5ycum.css', key: 'revolver-css' },
+    { rel: 'canonical', href: canonical },
+    ...(firstFilm ? [{ rel: 'preload', as: 'image', href: firstFilm.cover, fetchpriority: 'high' } as const] : []),
   ],
 })
 </script>
 
 <template>
-  <HomeRevolverStage />
+  <HomeFilmGallery :films="films" />
 </template>
