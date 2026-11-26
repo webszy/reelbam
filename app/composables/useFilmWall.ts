@@ -4,10 +4,17 @@ import type { ExhibitionFilm } from '~/utils/exhibition-films'
 // hit-testing while its image is being shown by the floating preview.
 const positions = [
   { name: 'middle', offset: 0, drift: 1 },
-  { name: 'west', offset: -1, drift: -1 },
+  { name: 'west', offset: 11, drift: -1 },
   { name: 'east', offset: 1, drift: 0.8 },
-  { name: 'southeast', offset: 2, drift: -0.7 },
-  { name: 'west-edge', offset: -2, drift: 0.6 },
+  { name: 'southeast', offset: 3, drift: -0.7 },
+  { name: 'west-edge', offset: 7, drift: 0.6 },
+  { name: 'northwest', offset: 2, drift: -0.6 },
+  { name: 'north', offset: 4, drift: 0.5 },
+  { name: 'northeast', offset: 10, drift: -0.5 },
+  { name: 'east-edge', offset: 8, drift: 0.7 },
+  { name: 'inner-west', offset: 9, drift: -0.8 },
+  { name: 'south', offset: 5, drift: 0.5 },
+  { name: 'inner-south', offset: 6, drift: -0.6 },
 ] as const
 
 export function useFilmWall(films: readonly ExhibitionFilm[], selected: Ref<number>, inspect: (film: number) => void, leave: () => void) {
@@ -15,23 +22,14 @@ export function useFilmWall(films: readonly ExhibitionFilm[], selected: Ref<numb
   const plane = ref<HTMLElement | null>(null)
   const focus = ref<HTMLElement | null>(null)
   const count = films.length
-  const slots = positions.slice(0, count)
+  const slots = positions.filter(slot => slot.offset < count)
   const around = (center: number) => slots.map(slot => (center + slot.offset + count) % count)
   const order = ref(around(0))
   const tiles = computed(() => {
-    const feature = films[selected.value]
-    const videos = new Set(feature ? [feature.preview] : [])
-    const images = new Set(feature ? [feature.cover] : [])
     return slots.map((slot, i) => {
       const index = order.value[i]!
       const work = films[index]!
-      const image = work.still ?? work.cover
-      const show = !videos.has(work.preview) && !images.has(image)
-      if (show) {
-        videos.add(work.preview)
-        images.add(image)
-      }
-      return { name: slot.name, film: index, show }
+      return { name: slot.name, index, work, show: index !== selected.value }
     })
   })
   const reducedMotion = ref(false)
@@ -45,6 +43,7 @@ export function useFilmWall(films: readonly ExhibitionFilm[], selected: Ref<numb
   let x = 0, y = 0, targetX = 0, targetY = 0, field = 0
   let elapsed = 0, raf = 0, previous = 0
   let tracking = false, inputAt = 0, candidate = -1, candidateSince = 0, announced = -1
+  let pointerX = 0, pointerY = 0
   let cleanup: (() => void) | undefined
 
   function recenter(index: number) {
@@ -74,6 +73,8 @@ export function useFilmWall(films: readonly ExhibitionFilm[], selected: Ref<numb
     if (!moving.value || event.pointerType !== 'mouse' || !box) return
     const localX = event.clientX - box.left
     const localY = event.clientY - box.top
+    pointerX = localX
+    pointerY = localY
     const top = Math.min(box.height / 2, halfHeight + 74)
     targetX = Math.max(halfWidth + 16, Math.min(box.width - halfWidth - 16, localX)) - originX
     targetY = Math.max(top, Math.min(box.height - halfHeight - 74, localY)) - originY
@@ -86,14 +87,14 @@ export function useFilmWall(films: readonly ExhibitionFilm[], selected: Ref<numb
     let nearest = -1, closest = Infinity
     for (const [i, frame] of frames.entries()) {
       const tile = tiles.value[i]!
-      if (!frame.width || (!tile.show && tile.film !== selected.value)) continue
+      if (!frame.width) continue
       const drift = Math.sin(elapsed * 0.13) * slots[i]!.drift * Math.min(24, frame.width * 0.07)
       const dx = frame.x + drift - (originX + x)
       const dy = frame.y - (originY + y)
-      const distance = Math.hypot(dx, dy)
+      const distance = Math.hypot(frame.x + drift - pointerX, frame.y - pointerY)
       if (choosing && distance < closest) {
         closest = distance
-        nearest = tile.film
+        nearest = tile.index
       }
       // Scale the radial falloff to both frames. A wide still and a portrait
       // need different clearances as the pointer opens space between them.

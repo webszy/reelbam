@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { ExhibitionFilm } from '~/utils/exhibition-films'
+import type { PublishedFilm } from '~/utils/exhibition-films'
 
-const props = defineProps<{ film: ExhibitionFilm, play: boolean }>()
+const props = defineProps<{ film: PublishedFilm, play: boolean }>()
 const emit = defineEmits<{ unavailable: [] }>()
 const player = ref<HTMLVideoElement | null>(null)
 const framed = ref('')

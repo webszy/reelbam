@@ -15,10 +15,9 @@ const { stage, plane, focus, tiles, reducedMotion, paused, visible, recenter, po
   (index) => { select(index, 'pointer') },
   () => { if (intent.value === 'pointer') intent.value = null },
 )
-const play = computed(() => !!intent.value && visible.value && !loginOpen.value)
+const play = computed(() => film.value?.type === 'published' && !!intent.value && visible.value && !loginOpen.value)
 const previewLabel = computed(() => play.value ? 'Pause preview' : 'Play preview')
 const motionLabel = computed(() => paused.value ? 'Resume wall motion' : 'Pause wall motion')
-const artworkAction = computed(() => film.value?.templateHref ? 'create' : play.value ? 'pause preview' : 'play preview')
 watch([visible, reducedMotion, paused, loginOpen], () => { intent.value = null })
 
 function digits(number: number) { return String(number).padStart(2, '0') }
@@ -30,21 +29,22 @@ function select(index: number, source: 'pointer' | 'manual') {
   selected.value = index
   notice.value = ''
   previewFailed.value = false
-  intent.value = !reducedMotion.value && !paused.value ? source : null
+  intent.value = film.value?.type === 'published' && !reducedMotion.value && !paused.value ? source : null
 }
 function step(by: number) {
   if (!props.films.length) return
   const next = (selected.value + by + props.films.length) % props.films.length
   recenter(next)
   select(next, 'manual')
-  notice.value = `${film.value?.title}, video ${selected.value + 1} of ${props.films.length}`
+  const work = film.value!
+  notice.value = `${work.title}${work.type === 'placeholder' ? `, ${work.status}` : ''}, ${selected.value + 1} of ${props.films.length}`
 }
-function previewFromWall(index: number) {
+function focusFromWall(index: number) {
   recenter(index)
   select(index, 'manual')
-  intent.value = 'manual'
 }
 function togglePreview() {
+  if (film.value?.type !== 'published') return
   notice.value = ''
   previewFailed.value = false
   intent.value = play.value ? null : 'manual'
@@ -94,24 +94,34 @@ function guardSwipeClick(event: MouseEvent) {
     >
       <div ref="plane" class="film-wall" aria-hidden="true">
         <div v-for="tile in tiles" :key="tile.name" class="wall-tile" :class="`wall-${tile.name}`">
-          <HomeFilmAction v-if="tile.show" class="wall-work" :to="films[tile.film]!.templateHref" tabindex="-1" @preview="previewFromWall(tile.film)">
-            <img :src="films[tile.film]!.still ?? films[tile.film]!.cover" alt="" decoding="async" draggable="false" width="320" height="566">
-            <span class="wall-label">{{ films[tile.film]!.title }}</span>
+          <HomeFilmAction v-if="tile.show" class="wall-work" :to="tile.work.type === 'published' ? tile.work.templateHref : undefined" tabindex="-1" @select="focusFromWall(tile.index)">
+            <img v-if="tile.work.type === 'published'" :src="tile.work.still ?? tile.work.cover" alt="" decoding="async" draggable="false" width="320" height="566">
+            <template v-else>
+              <HomeFilmPlaceholder :film="tile.work" />
+              <span class="wall-status">{{ tile.work.status }}</span>
+            </template>
+            <span class="wall-label">{{ tile.work.title }}</span>
           </HomeFilmAction>
         </div>
       </div>
       <div ref="focus" class="film-focus">
         <HomeFilmAction
-          id="selected-film" class="featured-film" :to="film.templateHref"
-          :aria-label="film.templateHref ? `Create using the template for ${film.title}` : `${play ? 'Pause' : 'Play'} ${film.title} preview`"
-          @preview="togglePreview"
+          id="selected-film" class="featured-film" :to="film.type === 'published' ? film.templateHref : undefined"
+          :passive="film.type === 'placeholder'"
+          :aria-label="film.type === 'published' ? `Create using the template for ${film.title}` : `${film.title}, ${film.category}, ${film.status}`"
         >
-          <HomeFilmPreview :film="film" :play="play" @unavailable="unavailable" />
-          <span class="film-time" aria-hidden="true"><template v-if="previewFailed">Preview unavailable</template><template v-else><i />{{ runtime(film.duration) }}</template></span>
+          <template v-if="film.type === 'published'">
+            <HomeFilmPreview :film="film" :play="play" @unavailable="unavailable" />
+            <span v-if="previewFailed || film.duration" class="film-time" aria-hidden="true"><template v-if="previewFailed">Preview unavailable</template><template v-else-if="film.duration"><i />{{ runtime(film.duration) }}</template></span>
+          </template>
+          <template v-else>
+            <HomeFilmPlaceholder :film="film" />
+            <span class="film-time">{{ film.status }}</span>
+          </template>
           <span class="film-caption">
             <span class="film-category">{{ film.category }}</span>
             <span class="film-title">{{ film.title }}</span>
-            <span class="film-open" :class="film.templateHref ? 'exhibit-arrow' : play ? 'pause-icon' : 'play-icon'" aria-hidden="true" />
+            <span v-if="film.type === 'published'" class="film-open exhibit-arrow" aria-hidden="true" />
           </span>
         </HomeFilmAction>
       </div>
@@ -126,16 +136,16 @@ function guardSwipeClick(event: MouseEvent) {
       <p class="explore-hint">
         <span class="hint-cross" aria-hidden="true">✣</span>
         <span v-if="films.length > 1 && !paused" class="mouse-hint">Move to explore</span>
-        <span class="click-hint">Click to {{ artworkAction }}</span>
-        <span class="touch-hint">{{ films.length > 1 ? 'Swipe to explore' : `Tap to ${artworkAction}` }}</span>
+        <span v-if="film.type === 'published'" class="click-hint">Click to create</span>
+        <span v-if="films.length > 1" class="touch-hint">Swipe to explore</span>
       </p>
       <div class="transport">
-        <button class="preview-control" type="button" :aria-label="previewLabel" :title="previewLabel" @click="togglePreview">
+        <button v-if="film.type === 'published'" class="preview-control" type="button" :aria-label="previewLabel" :title="previewLabel" @click="togglePreview">
           <span :class="play ? 'pause-icon' : 'play-icon'" aria-hidden="true" /> <span class="preview-label">{{ previewLabel }}</span>
         </button>
-        <button v-if="films.length > 1" class="arrow-control" type="button" aria-label="Previous video" title="Previous video" @click="step(-1)">←</button>
+        <button v-if="films.length > 1" class="arrow-control" type="button" aria-label="Previous template" title="Previous template" @click="step(-1)">←</button>
         <span class="film-count" aria-hidden="true">{{ digits(selected + 1) }} <b>/</b> <span>{{ digits(films.length) }}</span></span>
-        <button v-if="films.length > 1" class="arrow-control" type="button" aria-label="Next video" title="Next video" @click="step(1)">→</button>
+        <button v-if="films.length > 1" class="arrow-control" type="button" aria-label="Next template" title="Next template" @click="step(1)">→</button>
         <button class="wall-control" type="button" @click="paused = !paused">
           <span :class="paused ? 'play-icon' : 'pause-icon'" aria-hidden="true" /> {{ motionLabel }}
         </button>
@@ -167,8 +177,16 @@ function guardSwipeClick(event: MouseEvent) {
 .wall-west { --tilt: -1.1deg; left: 17%; top: 29.5%; width: clamp(190px, min(25.5vw, 46svh), 490px); aspect-ratio: 1.66; }
 .wall-east { --tilt: 0.9deg; left: 82%; top: 26%; width: clamp(144px, min(14.6vw, 24svh), 275px); aspect-ratio: .87; }
 .wall-southeast { --tilt: -0.7deg; left: 84%; top: 69%; width: clamp(186px, min(24vw, 44svh), 460px); aspect-ratio: 1.65; }
-.wall-west-edge { --tilt: 0.7deg; left: 2.4%; top: 59%; width: clamp(135px, 14.7vw, 260px); aspect-ratio: 1.45; }
+.wall-west-edge { --tilt: 0.7deg; left: 6%; top: 57%; width: min(15vw, 23svh); aspect-ratio: 1.45; }
+.wall-northwest { --tilt: 1.3deg; left: 36%; top: 17%; width: min(10vw, 16svh); aspect-ratio: 1.5; }
+.wall-north { --tilt: -.6deg; left: 65%; top: 16%; width: min(12vw, 18svh); aspect-ratio: 2; }
+.wall-northeast { --tilt: 1.7deg; left: 96%; top: 22%; width: min(8vw, 13svh); aspect-ratio: .9; }
+.wall-east-edge { --tilt: -1.1deg; left: 94%; top: 46.5%; width: min(11vw, 17svh); aspect-ratio: 1.6; }
+.wall-inner-west { --tilt: -.8deg; left: 29%; top: 55%; width: min(13vw, 17svh); aspect-ratio: 1.2; }
+.wall-south { --tilt: .8deg; left: 42%; top: 81%; width: min(13vw, 18svh); aspect-ratio: 1.7; }
+.wall-inner-south { --tilt: -1.4deg; left: 61%; top: 78%; width: min(10vw, 14svh); aspect-ratio: 1.3; }
 .wall-work { position: relative; display: block; width: 100%; height: 100%; padding: 0; text-align: left; pointer-events: auto; }
+.wall-status { position: absolute; bottom: 6px; left: 7px; color: #eeece5; font: 500 9px/1.2 var(--sans); letter-spacing: .025em; text-shadow: 0 1px 3px #111; }
 .wall-work img { display: block; width: 100%; height: 100%; border-radius: 2px; object-fit: cover; }
 .wall-label { position: absolute; inset: calc(100% + 9px) 0 auto; font: 450 11px/1.3 var(--sans); letter-spacing: .025em; color: var(--subtle); }
 .wall-west-edge .wall-label { display: none; }
@@ -198,7 +216,7 @@ function guardSwipeClick(event: MouseEvent) {
 .hint-cross { color: var(--ember); font: 20px/1 Georgia, serif; }
 .click-hint { color: var(--subtle); }
 .mouse-hint { align-items: center; gap: 10px; }
-.mouse-hint::after { content: ''; width: 3px; height: 3px; background: #93958b; border-radius: 50%; }
+.mouse-hint:has(+ .click-hint)::after { content: ''; width: 3px; height: 3px; background: #93958b; border-radius: 50%; }
 .transport { gap: 6px; }
 .transport button { cursor: pointer; justify-content: center; gap: 8px; min-height: 36px; padding: 0 8px; border-radius: 2px; color: var(--paper); }
 .transport button:hover { background: #ffffff1b; }
@@ -218,14 +236,11 @@ function guardSwipeClick(event: MouseEvent) {
   .touch-hint { display: inline; }
 }
 @media (pointer: none) { .explore-hint { visibility: hidden; } }
-@media (max-width: 1050px), (max-height: 700px), (min-aspect-ratio: 9/5) {
-  .wall-west-edge { display: none; }
-}
 @media (max-width: 760px) {
   .exhibition { --origin-x: 50%; --origin-y: 45%; --film-height: clamp(240px, min(44svh, 94vw), 405px); min-height: 580px; }
   .wall-west { left: -5%; top: 31%; width: min(43vw, 230px); aspect-ratio: 1.28; }
   .wall-east { left: 106%; top: 54%; width: min(43vw, 225px); aspect-ratio: .81; }
-  .wall-southeast, .wall-label { display: none; }
+  .wall-tile:not(.wall-middle, .wall-west, .wall-east), .wall-label, .wall-status { display: none; }
   .exhibit-intro { bottom: 82px; }
   .exhibit-intro h1 { font-size: clamp(46px, 8.4vw, 66px); }
   .exhibit-description { max-width: 31ch; font-size: 13px; }
@@ -248,7 +263,7 @@ function guardSwipeClick(event: MouseEvent) {
   .exhibition { min-height: 315px; --origin-y: 49%; --film-height: clamp(150px, 51svh, 245px); }
   .wall-west { top: 36%; width: min(24vw, 220px); }
   .wall-east { top: 45%; width: min(18vw, 148px); }
-  .wall-southeast, .wall-west-edge, .wall-label { display: none; }
+  .wall-label { display: none; }
   .exhibit-intro { bottom: 54px; }
   .exhibit-intro h1 { margin: 3px 0; font-size: clamp(33px, 5vw, 48px); }
   .exhibit-description { max-width: 26ch; font-size: 11px; }
