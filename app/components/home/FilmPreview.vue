@@ -3,42 +3,7 @@ import type { PublishedFilm } from '~/utils/exhibition-films'
 
 const props = defineProps<{ film: PublishedFilm, play: boolean }>()
 const emit = defineEmits<{ unavailable: [] }>()
-const player = ref<HTMLVideoElement | null>(null)
-const framed = ref('')
-
-watch([player, () => props.film.preview, () => props.play], ([video, src, play], _, onCleanup) => {
-  if (!video || !play) return
-  const element = video
-  let current = true
-  let frameId: number | undefined
-  let rafId: number | undefined
-  function reveal() {
-    if (current) framed.value = src
-  }
-  function onPlaying() {
-    if (typeof element.requestVideoFrameCallback === 'function') frameId = element.requestVideoFrameCallback(reveal)
-    else rafId = requestAnimationFrame(reveal)
-  }
-  function onError() {
-    if (current) emit('unavailable')
-  }
-  onCleanup(() => {
-    current = false
-    framed.value = ''
-    element.removeEventListener('playing', onPlaying)
-    element.removeEventListener('error', onError)
-    if (frameId !== undefined) element.cancelVideoFrameCallback(frameId)
-    if (rafId !== undefined) cancelAnimationFrame(rafId)
-    element.pause()
-    element.removeAttribute('src')
-    element.load()
-  })
-  element.addEventListener('playing', onPlaying, { once: true })
-  element.addEventListener('error', onError, { once: true })
-  element.muted = true
-  element.src = src
-  void element.play().catch(onError)
-}, { flush: 'post' })
+const { player, framed } = useVideoPreview(() => props.film.preview, () => props.play, () => emit('unavailable'))
 </script>
 
 <template>

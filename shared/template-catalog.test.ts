@@ -3,49 +3,48 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { exhibitionFilms } from '../app/utils/exhibition-films.ts'
 import { validateTemplateFields } from './template-form.ts'
 import { isQualifiedVideoSample, templateStructuredData } from './template-seo.ts'
-import { getPublishedTemplateBySlug, getTemplateBySlug, listFeaturedTemplates, listPublishedTemplates } from './templates.ts'
+import { DEMO_TEMPLATES, getPublishedTemplateBySlug, getTemplateBySlug, listFeaturedTemplates, listPublishedTemplates } from './templates.ts'
 import { resolveTemplateView } from './template-view.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-test('published catalog keeps the six featured wheel templates and adds Neon Night', () => {
-  assert.deepEqual(listFeaturedTemplates().map(template => template.slug), [
-    'night-walk',
-    'product-orbit',
-    'steam-kitchen',
-    'soft-portrait',
-    'desk-ritual',
-    'coastal-haze',
-  ])
-  assert.equal(listPublishedTemplates().some(template => template.slug === 'neon-night'), true)
-  assert.equal(listPublishedTemplates().some(template => template.slug === 'lantern-draft'), false)
-  assert.equal(getTemplateBySlug('lantern-draft')?.status, 'draft')
-  assert.equal(getPublishedTemplateBySlug('lantern-draft'), undefined)
-  assert.equal(resolveTemplateView('lantern-draft'), undefined)
+test('only Night Walk is published and featured, and placeholders have no detail page', () => {
+  assert.deepEqual(listPublishedTemplates().map(template => template.slug), ['night-walk'])
+  assert.deepEqual(listFeaturedTemplates(), listPublishedTemplates())
+  for (const template of DEMO_TEMPLATES.filter(item => item.slug !== 'night-walk')) {
+    assert.equal(template.status, 'draft')
+    assert.equal(template.featured, false)
+    assert.equal(getPublishedTemplateBySlug(template.slug), undefined)
+    assert.equal(resolveTemplateView(template.slug), undefined)
+  }
   assert.equal(resolveTemplateView('missing-template'), undefined)
 })
 
-test('Neon Night page is its own copy and does not expose a prompt', () => {
-  const neon = resolveTemplateView('neon-night')
+test('homepage exhibition slots only link to live featured templates', () => {
+  assert.equal(new Set(exhibitionFilms.map(film => film.id)).size, exhibitionFilms.length)
+  const linked = exhibitionFilms.filter(film => film.type === 'published')
+  assert.deepEqual(linked.map(film => film.templateHref), listFeaturedTemplates().map(template => `/templates/${template.slug}`))
+  for (const film of exhibitionFilms.filter(item => item.type === 'placeholder')) {
+    assert.equal('templateHref' in film, false)
+    assert.equal('preview' in film, false)
+  }
+})
+
+test('Night Walk keeps its own form and has no placeholder recommendations or private prompt', () => {
   const night = resolveTemplateView('night-walk')
-  assert.ok(neon)
   assert.ok(night)
-  assert.equal(neon.page.h1, 'Neon Night AI Video')
-  assert.notEqual(neon.page.h1, night.page.h1)
-  assert.notEqual(neon.page.faq.items[0]?.q, night.page.faq.items[0]?.q)
-  assert.deepEqual(neon.template.inputFields.map(field => field.type), ['text', 'text', 'select', 'textarea'])
-  assert.equal(neon.template.generationOptions.aspectRatio, '9:16')
-  assert.equal(neon.template.generationOptions.duration, 6)
-  assert.equal('credits' in neon.template.generationOptions, false)
-  const blob = JSON.stringify(neon) + JSON.stringify(night)
-  assert.equal(blob.includes('internal-template-prompt'), false)
-  assert.deepEqual(neon.related.map(item => item.slug), ['night-walk', 'steam-kitchen', 'coastal-haze'])
+  assert.equal(night.page.h1, 'Night Walk AI Video')
+  assert.deepEqual(night.template.inputFields.map(field => field.key), ['character', 'action', 'details'])
+  assert.deepEqual(night.template.generationOptions, { aspectRatio: '9:16', duration: 6 })
+  assert.doesNotMatch(JSON.stringify(night), /internal-template-prompt/)
+  assert.deepEqual(night.related, [])
 })
 
 test('template fields validate text, length, and select options', () => {
-  const fields = getPublishedTemplateBySlug('neon-night')!.inputFields
+  const fields = getTemplateBySlug('neon-night')!.inputFields
   assert.deepEqual(Object.keys(validateTemplateFields(fields, { character: '', action: '', mood: 'quiet', details: '' })), ['character', 'action'])
   const long = { character: 'courier', action: 'walks', mood: 'quiet', details: 'x'.repeat(281) }
   assert.match(validateTemplateFields(fields, long).details ?? '', /280/)
@@ -54,17 +53,17 @@ test('template fields validate text, length, and select options', () => {
 })
 
 test('VideoObject is emitted only for measured preview files', () => {
-  const neon = resolveTemplateView('neon-night')
-  assert.ok(neon)
-  const data = templateStructuredData(neon, 'https://reelbam.app', 'reelbam')
+  const night = resolveTemplateView('night-walk')
+  assert.ok(night)
+  const data = templateStructuredData(night, 'https://reelbam.app', 'reelbam')
   const graph = data['@graph'] as Array<Record<string, unknown>>
   const videos = graph.filter(item => item['@type'] === 'VideoObject')
   assert.equal(videos.length, 1)
   assert.equal(videos[0]?.contentUrl, 'https://reelbam.app/assets/templates/night-walk/preview.mp4')
   assert.equal(videos[0]?.duration, 'PT6.042S')
-  assert.equal(isQualifiedVideoSample({ ...neon.page.samples[0]!, durationSeconds: undefined }), false)
+  assert.equal(isQualifiedVideoSample({ ...night.page.samples[0]!, durationSeconds: undefined }), false)
   const webpage = graph.find(item => item['@type'] === 'WebPage')
-  assert.equal(webpage?.url, 'https://reelbam.app/templates/neon-night')
+  assert.equal(webpage?.url, 'https://reelbam.app/templates/night-walk')
 })
 
 test('app code does not contain the private prompt marker', () => {

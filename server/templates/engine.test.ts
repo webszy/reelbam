@@ -25,14 +25,16 @@ function context(environment = 'test') {
 
 const userInputs = { character: 'A courier', action: 'Walking through the rain' }
 
-test('adapter reuses the seven published catalog entries and their original private prompts', () => {
+test('adapter preserves catalog publication status and original private prompts', () => {
   const registry = createServerTemplateRegistry()
-  assert.equal(registry.listDefinitions().length, 7)
-  assert.equal(DEMO_TEMPLATES.length, 8)
-  assert.equal(DEMO_TEMPLATES.filter(template => template.status === 'draft').length, 1)
-  validateTemplateRegistry(registry.listDefinitions(), context())
-  for (const template of listPublishedTemplates()) {
-    const definition = registry.getTemplateDefinitionById(template.id)!
+  const definitions = registry.listDefinitions()
+  assert.deepEqual(definitions.filter(item => item.status === 'published').map(item => item.slug), ['night-walk'])
+  assert.equal(definitions.length, listPrivateTemplateConfigs().length)
+  validateTemplateRegistry(definitions, context())
+  for (const definition of definitions) {
+    const template = DEMO_TEMPLATES.find(item => item.id === definition.templateId)
+    assert.ok(template)
+    assert.equal(definition.status, template.status)
     assert.equal(definition.slug, template.slug)
     assert.equal(definition.promptTemplate, getPrivateTemplateConfig(template.slug)?.prompt)
     assert.equal(definition.defaultParameters.resolution, '720p')
@@ -56,7 +58,12 @@ for (const template of listPublishedTemplates()) {
 }
 
 test('draft, archived and unknown public identities are rejected', () => {
-  assert.throws(() => resolvePublicTemplateGeneration({ ...context(), slug: 'lantern-draft', userInputs }), errorCode('template_not_published'))
+  for (const draft of DEMO_TEMPLATES.filter(item => item.status === 'draft')) {
+    for (const identity of [{ slug: draft.slug }, { templateId: draft.id }]) {
+      assert.throws(() => resolvePublicTemplateGeneration({ ...context(), ...identity, userInputs }), errorCode('template_not_published'))
+      assert.deepEqual(getServerTemplateGenerationAvailability({ ...context(), ...identity }), { generatable: false, reason: 'template_not_published' })
+    }
+  }
   assert.throws(() => resolvePublicTemplateGeneration({ ...context(), slug: 'missing', userInputs }), errorCode('template_not_found'))
   const publicTemplates = DEMO_TEMPLATES.map(template => template.slug === 'neon-night' ? { ...template, status: 'archived' as const } : template)
   assert.throws(() => resolvePublicTemplateGeneration({ ...context(), slug: 'neon-night', userInputs }, { publicTemplates }), errorCode('template_not_published'))
@@ -73,7 +80,7 @@ test('adapter rejects missing and duplicate private configurations', () => {
   const configs = listPrivateTemplateConfigs()
   assert.throws(() => createServerTemplateRegistry({ privateConfigs: configs.slice(1) }), errorCode('invalid_template'))
   assert.throws(() => createServerTemplateRegistry({ privateConfigs: [...configs, configs[0]!] }), errorCode('invalid_template'))
-  assert.deepEqual(getServerTemplateGenerationAvailability({ ...context(), slug: 'neon-night' }, { privateConfigs: [] }), { generatable: false, reason: 'invalid_template' })
+  assert.deepEqual(getServerTemplateGenerationAvailability({ ...context(), slug: 'night-walk' }, { privateConfigs: [] }), { generatable: false, reason: 'invalid_template' })
 })
 
 test('adapter rejects public/private template ID mismatches', () => {
@@ -100,19 +107,20 @@ test('all production templates fail with generation_unavailable even with offlin
 })
 
 test('private helper shares strict compiler/validator rules and rejects prototype property lookup', () => {
-  assert.throws(() => renderPrivatePrompt('neon-night', { character: 'Courier' }), errorCode('invalid_inputs'))
-  assert.throws(() => renderPrivatePrompt('neon-night', { ...userInputs, extra: 'bad' }), errorCode('invalid_inputs'))
-  assert.match(renderPrivatePrompt('neon-night', userInputs)!, /Mood: quiet\. Detail: \./)
+  assert.throws(() => renderPrivatePrompt('night-walk', { character: 'Courier' }), errorCode('invalid_inputs'))
+  assert.throws(() => renderPrivatePrompt('night-walk', { ...userInputs, extra: 'bad' }), errorCode('invalid_inputs'))
+  assert.match(renderPrivatePrompt('night-walk', userInputs)!, /Action: Walking through the rain\. Detail: \./)
+  assert.equal(renderPrivatePrompt('neon-night', userInputs), undefined)
   assert.equal(getPrivateTemplateConfig('constructor'), undefined)
   assert.equal(getPrivateTemplateConfig('__proto__'), undefined)
   assert.equal(renderPrivatePrompt('constructor', {}), undefined)
 })
 
 test('server resolver rejects client attempts to override trusted generation parameters', () => {
-  assert.throws(() => resolvePublicTemplateGeneration({ ...context(), slug: 'neon-night', userInputs: { ...userInputs, resolution: '1080p' } }), errorCode('invalid_inputs'))
+  assert.throws(() => resolvePublicTemplateGeneration({ ...context(), slug: 'night-walk', userInputs: { ...userInputs, resolution: '1080p' } }), errorCode('invalid_inputs'))
 })
 
-test('Neon Night full integration validates service input and routing with zero submit, network, task or credit effects', async (t) => {
+test('Night Walk full integration validates service input and routing with zero submit, network, task or credit effects', async (t) => {
   const db = openLedgerDatabase(':memory:')
   const now = new Date('2026-11-01T00:00:00Z')
   try {
@@ -129,14 +137,14 @@ test('Neon Night full integration validates service input and routing with zero 
       async getStatus() { calls.poll += 1; throw new Error('Polling is forbidden during template resolution') },
     }
     const deps = { ...context(), providerRegistry: new ProviderRegistry([guarded]) }
-    const result = resolvePublicTemplateGeneration({ ...deps, slug: 'neon-night', userInputs: { ...userInputs, character: ' A courier ', details: 'Rain on wet asphalt' } })
+    const result = resolvePublicTemplateGeneration({ ...deps, slug: 'night-walk', userInputs: { ...userInputs, character: ' A courier ', details: 'Rain on wet asphalt' } })
     const serviceInput: CreateGenerationCommand['input'] = result.generationInput
     assert.deepEqual(validateGenerationInput(serviceInput), result.generationInput)
     assert.equal(canonicalizeGenerationInput(result.generationInput).length > 0, true)
     assert.equal(hashCanonicalInput(result.generationInput).length, 64)
     assert.deepEqual(new ProviderRouter(deps.modelRegistry, deps.providerRegistry).select(serviceInput), result.routeSnapshot)
-    assert.equal(result.generationInput.prompt, 'internal-template-prompt neon-night. Vertical night street, wet asphalt, colored signs, slow pace. Subject: A courier. Action: Walking through the rain. Mood: quiet. Detail: Rain on wet asphalt. No readable text. No logos.')
-    assert.deepEqual(result.templateSnapshot.normalizedInputs, { character: 'A courier', action: 'Walking through the rain', mood: 'quiet', details: 'Rain on wet asphalt' })
+    assert.equal(result.generationInput.prompt, 'internal-template-prompt night-walk. Quiet neon street, wet pavement, slow walk. Subject: A courier. Action: Walking through the rain. Detail: Rain on wet asphalt. No readable text. No logos.')
+    assert.deepEqual(result.templateSnapshot.normalizedInputs, { character: 'A courier', action: 'Walking through the rain', details: 'Rain on wet asphalt' })
     assert.equal(result.templateSnapshot.templateVersion, 1)
     assert.deepEqual(result.routeSnapshot.model, { id: 'mock-motion', revision: 2 })
     assert.equal(result.routeSnapshot.providerId, 'mock-local')
@@ -150,7 +158,7 @@ test('Neon Night full integration validates service input and routing with zero 
     }
     assert.equal(db.sqlite.prepare('SELECT count(*) AS n FROM entitlement_transactions').get()?.n, 1)
     assert.equal('prompt' in result.templateSnapshot, false)
-    assert.doesNotMatch(JSON.stringify(listPublishedTemplates()) + JSON.stringify(prepareTextToVideo('neon-night')), /internal-template-prompt|promptTemplate|offlineModelIds/)
+    assert.doesNotMatch(JSON.stringify(listPublishedTemplates()) + JSON.stringify(prepareTextToVideo('night-walk')), /internal-template-prompt|promptTemplate|offlineModelIds/)
   }
   finally { db.close() }
 })
@@ -158,7 +166,7 @@ test('Neon Night full integration validates service input and routing with zero 
 test('Worker and template server consume one shared local model and route definition', () => {
   const server = createLocalMockRegistries('test', { nowMs: () => 1000 })
   const worker = localMockRegistries('test', { nowMs: () => 1000 })
-  const result = resolvePublicTemplateGeneration({ ...context(), slug: 'neon-night', userInputs })
+  const result = resolvePublicTemplateGeneration({ ...context(), slug: 'night-walk', userInputs })
   assert.deepEqual(server.models.listModels(), worker.models.listModels())
   assert.deepEqual(new ProviderRouter(worker.models, worker.providers).select(result.generationInput), result.routeSnapshot)
 })

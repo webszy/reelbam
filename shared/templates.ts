@@ -32,6 +32,7 @@ export interface PublicTemplate {
   category: string
   tags: readonly string[]
   posterUrl: string
+  posterSrcset?: string
   previewVideoUrl: string
   /** Measured poster size for the local demo file. Omit when unknown. */
   posterWidth?: number
@@ -61,8 +62,17 @@ export interface TemplateWheelTheme {
 /** ffprobe format.duration on 2026-10-31 for every file in public/assets/templates. */
 const DEMO_PREVIEW_DURATION_SECONDS = 6.041667
 const DEMO_PREVIEW_UPLOAD_DATE = '2026-10-31'
-const DEMO_POSTER = { posterWidth: 720, posterHeight: 1280 } as const
 const VERTICAL_6S: TemplateGenerationOptions = { aspectRatio: '9:16', duration: 6 }
+
+function demoPoster(asset: string) {
+  const posterUrl = `/assets/templates/${asset}/poster.jpg`
+  return {
+    posterUrl,
+    posterWidth: 720,
+    posterHeight: 1280,
+    posterSrcset: `/exhibition/${asset}-still.webp 320w, /exhibition/${asset}.webp 480w, ${posterUrl} 720w`,
+  }
+}
 
 function textFields(character: string, action: string, details: string): TemplateInputField[] {
   return [
@@ -80,9 +90,8 @@ export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
     description: 'A quiet neon street, wet pavement, and a slow walk into the lights.',
     category: 'Cinematic',
     tags: ['night', 'street', 'cinematic'],
-    posterUrl: '/assets/templates/night-walk/poster.jpg',
+    ...demoPoster('night-walk'),
     previewVideoUrl: '/assets/templates/night-walk/preview.mp4',
-    ...DEMO_POSTER,
     previewDurationSeconds: DEMO_PREVIEW_DURATION_SECONDS,
     previewUploadDate: DEMO_PREVIEW_UPLOAD_DATE,
     inputFields: textFields('A person in a dark coat', 'Walks slowly toward the neon', 'Rain on the pavement, no extra crowd'),
@@ -100,18 +109,17 @@ export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
     description: 'A clean studio turnaround for a single object on a dark set.',
     category: 'Commerce',
     tags: ['product', 'studio', 'commerce'],
-    posterUrl: '/assets/templates/product-orbit/poster.jpg',
+    ...demoPoster('product-orbit'),
     previewVideoUrl: '/assets/templates/product-orbit/preview.mp4',
-    ...DEMO_POSTER,
     previewDurationSeconds: DEMO_PREVIEW_DURATION_SECONDS,
     previewUploadDate: DEMO_PREVIEW_UPLOAD_DATE,
     inputFields: textFields('A matte black bottle', 'Turns once on a dark table', 'Soft rim light, no label text'),
     generationOptions: VERTICAL_6S,
     seoTitle: 'Product Orbit AI Video Template',
     seoDescription: 'A clean studio turnaround for a single object on a dark set. Name the product and the move for this 9:16 template.',
-    featured: true,
+    featured: false,
     publishedAt: '2026-10-14T00:00:00.000Z',
-    status: 'published',
+    status: 'draft',
   },
   {
     id: 'tmpl_03_steam_kitchen',
@@ -120,18 +128,17 @@ export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
     description: 'Close-up cooking with rising steam and warm counter light.',
     category: 'Food',
     tags: ['food', 'kitchen', 'close-up'],
-    posterUrl: '/assets/templates/steam-kitchen/poster.jpg',
+    ...demoPoster('steam-kitchen'),
     previewVideoUrl: '/assets/templates/steam-kitchen/preview.mp4',
-    ...DEMO_POSTER,
     previewDurationSeconds: DEMO_PREVIEW_DURATION_SECONDS,
     previewUploadDate: DEMO_PREVIEW_UPLOAD_DATE,
     inputFields: textFields('A cook at a small stove', 'Lifts the lid as steam rises', 'Warm counter light, one pan in frame'),
     generationOptions: VERTICAL_6S,
     seoTitle: 'Steam Kitchen AI Video Template',
     seoDescription: 'Close-up cooking with rising steam and warm counter light. Describe the cook and the action for this 9:16 template.',
-    featured: true,
+    featured: false,
     publishedAt: '2026-10-16T00:00:00.000Z',
-    status: 'published',
+    status: 'draft',
   },
   {
     id: 'tmpl_04_soft_portrait',
@@ -140,18 +147,17 @@ export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
     description: 'A window-lit portrait with a gentle push-in and shallow focus.',
     category: 'Portrait',
     tags: ['portrait', 'soft-light', 'beauty'],
-    posterUrl: '/assets/templates/soft-portrait/poster.jpg',
+    ...demoPoster('soft-portrait'),
     previewVideoUrl: '/assets/templates/soft-portrait/preview.mp4',
-    ...DEMO_POSTER,
     previewDurationSeconds: DEMO_PREVIEW_DURATION_SECONDS,
     previewUploadDate: DEMO_PREVIEW_UPLOAD_DATE,
     inputFields: textFields('A person by a bright window', 'Looks off camera as the frame moves closer', 'Shallow focus, no text overlay'),
     generationOptions: VERTICAL_6S,
     seoTitle: 'Soft Portrait AI Video Template',
     seoDescription: 'A window-lit portrait with a gentle push-in and shallow focus. Describe the subject and the action for this 9:16 template.',
-    featured: true,
+    featured: false,
     publishedAt: '2026-10-18T00:00:00.000Z',
-    status: 'published',
+    status: 'draft',
   },
   {
     id: 'tmpl_05_desk_ritual',
@@ -160,18 +166,17 @@ export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
     description: 'Morning workspace details: coffee, paper, and a slow top-down drift.',
     category: 'Lifestyle',
     tags: ['desk', 'lifestyle', 'morning'],
-    posterUrl: '/assets/templates/desk-ritual/poster.jpg',
+    ...demoPoster('desk-ritual'),
     previewVideoUrl: '/assets/templates/desk-ritual/preview.mp4',
-    ...DEMO_POSTER,
     previewDurationSeconds: DEMO_PREVIEW_DURATION_SECONDS,
     previewUploadDate: DEMO_PREVIEW_UPLOAD_DATE,
     inputFields: textFields('Hands over a morning desk', 'Sets down a cup and opens a notebook', 'Top-down drift, paper and coffee only'),
     generationOptions: VERTICAL_6S,
     seoTitle: 'Desk Ritual AI Video Template',
     seoDescription: 'Morning workspace details: coffee, paper, and a slow top-down drift. Describe the subject and action for this 9:16 template.',
-    featured: true,
+    featured: false,
     publishedAt: '2026-10-20T00:00:00.000Z',
-    status: 'published',
+    status: 'draft',
   },
   {
     id: 'tmpl_06_coastal_haze',
@@ -180,18 +185,17 @@ export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
     description: 'Golden-hour cliffs, drifting haze, and a wide coastal hold.',
     category: 'Travel',
     tags: ['coast', 'travel', 'golden-hour'],
-    posterUrl: '/assets/templates/coastal-haze/poster.jpg',
+    ...demoPoster('coastal-haze'),
     previewVideoUrl: '/assets/templates/coastal-haze/preview.mp4',
-    ...DEMO_POSTER,
     previewDurationSeconds: DEMO_PREVIEW_DURATION_SECONDS,
     previewUploadDate: DEMO_PREVIEW_UPLOAD_DATE,
     inputFields: textFields('A hiker on a coastal path', 'Stands still while haze crosses the cliff', 'Golden-hour light, no extra titles'),
     generationOptions: VERTICAL_6S,
     seoTitle: 'Coastal Haze AI Video Template',
     seoDescription: 'Golden-hour cliffs, drifting haze, and a wide coastal hold. Describe the subject and action for this 9:16 template.',
-    featured: true,
+    featured: false,
     publishedAt: '2026-10-22T00:00:00.000Z',
-    status: 'published',
+    status: 'draft',
   },
   {
     id: 'tmpl_07_neon_night',
@@ -200,9 +204,8 @@ export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
     description: 'A vertical night walk: wet pavement, colored signs, and a slow move into the light.',
     category: 'Cinematic',
     tags: ['neon', 'night', 'street', 'text-to-video'],
-    posterUrl: '/assets/templates/night-walk/poster.jpg',
+    ...demoPoster('night-walk'),
     previewVideoUrl: '/assets/templates/night-walk/preview.mp4',
-    ...DEMO_POSTER,
     previewDurationSeconds: DEMO_PREVIEW_DURATION_SECONDS,
     previewUploadDate: DEMO_PREVIEW_UPLOAD_DATE,
     ogImage: '/assets/templates/night-walk/poster.jpg',
@@ -228,7 +231,7 @@ export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
     seoDescription: 'Make a vertical neon night walk from a few text fields. Reelbam keeps the wet street, the signs, and the 9:16 frame. Video generation is not open yet.',
     featured: false,
     publishedAt: '2026-10-31T00:00:00.000Z',
-    status: 'published',
+    status: 'draft',
   },
   {
     id: 'tmpl_08_lantern_draft',

@@ -1,0 +1,29 @@
+@font-face {
+  font-family: 'Exhibit Sans';
+  src: url('/assets/fonts/caa3a2e1cccd8315-s.p.09u27dqhyhd6.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Exhibit Serif';
+  src: url('/exhibition/playfair-display-latin.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+:root {
+  --screen: #101110;
+  --surface: #191a18;
+  --surface-raised: #232421;
+  --line: #393a35;
+  --paper: #f5f3ed;
+  --subtle: #c5c3bb;
+  --muted: #a4a59b;
+  --ember: #ff7653;
+  --on-primary: var(--surface);
+  --primary-hover: #fff;
+  --focus-ring: var(--ember);
+  --overlay: rgb(8 9 8 / 78%);
+  --sans: 'Exhibit Sans', Arial, sans-serif;
+  --serif: 'Exhibit Serif', Georgia, serif;
+}

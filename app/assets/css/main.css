@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
+@import "./theme.css";
 :root { font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #172033; background: #f8fafc; }
 body { margin: 0; } a, button { -webkit-tap-highlight-color: transparent; } button { cursor: pointer; }
 .container { width: min(1080px, calc(100% - 40px)); margin-inline: auto; }
@@ -21,9 +22,24 @@ main.container { padding-block: 56px; min-height: 65vh; }
 .landing-links { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; pointer-events: none; }
 .landing-links a, .landing-auth { pointer-events: auto; text-decoration: none; color: #3f3a34; font-size: 14px; }
 .landing-links a.router-link-exact-active { color: #0c0a08; }
-.template-preview .lede { margin: 0 0 16px; }
-.template-preview .meta { color: #64748b; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; font-weight: 650; }
-.template-preview .poster { width: min(280px, 70vw); height: auto; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 18px; display: block; margin: 24px 0; background: #e2e8f0; }
-.template-index { list-style: none; padding: 0; margin: 24px 0; }
-.template-index li { display: flex; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid #e2e8f0; }
-.template-index span { color: #64748b; font-size: 13px; }
+.site-shell:has(.template-library) {
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(ellipse 90% 28rem at 48% 0, var(--surface), transparent), var(--screen);
+  color: var(--paper);
+  color-scheme: dark;
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+
+  & > main { flex: 1; }
+  .site-header { background: color-mix(in srgb, var(--screen) 94%, transparent); border-color: var(--line); }
+  .site-footer { background: var(--surface); border-color: var(--line); color: var(--muted); }
+  .nav a { color: var(--subtle); font-size: 14px; font-weight: 500; }
+  .nav a:hover, .nav a.router-link-active { color: var(--paper); }
+  .nav a.router-link-active { text-decoration: underline; text-decoration-color: var(--ember); text-underline-offset: 6px; }
+  .site-header .nav button:not(.cl-userButtonTrigger) { background: transparent; padding-inline: 0; color: var(--subtle); }
+  .site-header .nav button:hover { color: var(--paper); }
+  .library-empty p { color: var(--subtle); }
+  :focus-visible { outline-color: var(--focus-ring); }
+}

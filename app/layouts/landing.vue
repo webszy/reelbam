@@ -1,3 +1,10 @@
+<script setup lang="ts">
+import { listFeaturedTemplates } from '~~/shared/templates'
+
+const [featured] = listFeaturedTemplates()
+const createHref = featured ? `/templates/${featured.slug}#create` : '/templates'
+</script>
+
 <template>
   <div class="exhibit-shell">
     <a class="exhibit-skip" href="#selected-film">Skip to video previews</a>
@@ -11,7 +18,7 @@
         <NuxtLink to="/pricing">Pricing</NuxtLink>
       </nav>
       <div class="exhibit-account"><AuthActions /></div>
-      <NuxtLink class="exhibit-create" to="/templates/neon-night#create">
+      <NuxtLink class="exhibit-create" :to="createHref">
         Start creating <span class="exhibit-arrow" aria-hidden="true" />
       </NuxtLink>
     </header>
@@ -20,25 +27,7 @@
 </template>
 
 <style scoped>
-@font-face {
-  font-family: 'Exhibit Sans';
-  src: url('/assets/fonts/caa3a2e1cccd8315-s.p.09u27dqhyhd6.woff2') format('woff2');
-  font-weight: 100 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Exhibit Serif';
-  src: url('/exhibition/playfair-display-latin.woff2') format('woff2');
-  font-weight: 400 700;
-  font-display: swap;
-}
 .exhibit-shell {
-  --paper: #f5f3ed;
-  --subtle: #c5c3bb;
-  --ember: #ff7653;
-  --screen: #101110;
-  --serif: 'Exhibit Serif', Georgia, serif;
-  --sans: 'Exhibit Sans', Arial, sans-serif;
   --margin: clamp(22px, 3.5vw, 64px);
   position: relative;
   isolation: isolate;
@@ -73,8 +62,8 @@
 .exhibit-nav [aria-current='page']::before { content: ''; width: 5px; height: 5px; background: var(--ember); border-radius: 50%; }
 .exhibit-account { justify-self: end; }
 .exhibit-account :deep(button:not(.cl-userButtonTrigger)) { padding: 8px 0; background: transparent; box-shadow: none; }
-.exhibit-create { display: inline-flex; align-items: center; justify-content: center; justify-self: end; gap: 12px; min-height: 37px; padding: 0 16px; border-radius: 3px; background: var(--paper); color: #191a18; font-size: 12px; font-weight: 600; }
-.exhibit-create:hover { background: #fff; }
+.exhibit-create { display: inline-flex; align-items: center; justify-content: center; justify-self: end; gap: 12px; min-height: 37px; padding: 0 16px; border-radius: 3px; background: var(--paper); color: var(--on-primary); font-size: 12px; font-weight: 600; }
+.exhibit-create:hover { background: var(--primary-hover); }
 @media (max-width: 650px) {
   .exhibit-header { grid-template-columns: 1fr auto; gap: 6px 15px; padding-block: 18px 24px; }
   .exhibit-create { grid-column: 2; grid-row: 1; min-height: 34px; padding-inline: 13px; }
