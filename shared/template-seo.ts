@@ -43,18 +43,18 @@ export function templateStructuredData(view: TemplateView, siteUrl: string, site
       ],
     },
   ]
-  if (view.page.faq.items.length > 0) {
+  if (view.page.faqs?.length) {
     graph.push({
       '@type': 'FAQPage',
-      mainEntity: view.page.faq.items.map(item => ({
+      mainEntity: view.page.faqs.map(item => ({
         '@type': 'Question',
-        name: item.q,
-        acceptedAnswer: { '@type': 'Answer', text: item.a },
+        name: item.question,
+        acceptedAnswer: { '@type': 'Answer', text: item.answer },
       })),
     })
   }
-  for (const sample of view.page.samples) {
-    if (!isQualifiedVideoSample(sample)) continue
+  const sample = view.sample
+  if (isQualifiedVideoSample(sample)) {
     graph.push({
       '@type': 'VideoObject',
       name: sample.label,

@@ -51,7 +51,7 @@ D1 用户通过受保护 API 中的 `ensureLocalUser` 按需同步；`/api/me` �
 三个套餐都是一次性充值。模板按自己的规则消耗通用 Credits。`single_generation` 的六个预设键为 `generation_199`、`generation_299`、`generation_399`、`generation_499`、`generation_699` 和 `generation_999`，对应 USD 1.99、2.99、3.99、4.99、6.99 和 9.99。多个模板可以选同一个键。
 
 - **调整商品**。修改商品条目的名称、金额、币种、数量、有效期、目录启用状态或排序，运行 `pnpm db:seed:generate` 并提交生成的 `database/catalog.sql`。在目标环境应用种子后，服务端会逐项校验目录、数据库和 Creem 上的金额。重复执行种子会同步商品定义，保留各环境已有的 Creem 映射和价格启用状态。
-- 在 `shared/templates.ts` 调整模板的 `pricing.creditCost` 或 `pricing.singleGeneration.{enabled,productKey}`，并递增 `pricing.revision`。唯一已发布的模板 Night Walk 使用 6 秒、720p、13 Credits，单次价指向 `generation_199`。首页占位作品直接进入 `/demo_templates?template=<slug>` 对应的演示生成表单。
+- 在 `shared/templates.ts` 调整模板的 `pricing.creditCost` 或 `pricing.singleGeneration.{enabled,productKey}`，并递增 `pricing.revision`。唯一已发布的模板 Night Walk 使用 6 秒、720p、13 Credits，单次价指向 `generation_199`。首页和模板库直接打开 `/templates/night-walk` 的单图生成器。首页占位作品进入 `/demo_templates?template=<slug>`，可查看各自的概念图并试选照片。
 - 充值订单在创建时保存内部键、Creem 商品 ID、金额、币种、Credits 数量和有效期。验签回调按订单快照发放并记录实付金额。新版订单回调省略实付金额时，会向 Creem 查询同一笔 Checkout。已有订单继续使用购买时的权益，包括早期的 5、10、30 Credits 及现行的 50、100、300 Credits。使用同一幂等键和同一套餐的任一编码重试都会返回原订单的处理结果。
 
 ## Creem 映射与上线顺序

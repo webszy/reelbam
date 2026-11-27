@@ -55,11 +55,7 @@ export interface SingleGenerationPriceConfig {
   readonly available?: boolean
 }
 
-/**
- * Core single-template configuration passed to `SingleImageGenerator.vue`.
- * Represents ONE fixed template on ONE dedicated page.
- */
-export interface SingleImageTemplateConfig {
+export interface SingleImageInputConfig {
   readonly id: string
   readonly slug: string
   /** Primary template name (supports arbitrary length & localization) */
@@ -68,14 +64,6 @@ export interface SingleImageTemplateConfig {
   readonly nameAccent?: string
   readonly category: string
   readonly description: string
-  readonly workflowId?: string
-  readonly generationMode?: SingleImageGenerationMode
-  readonly previewVideoUrl: string
-  readonly previewPosterUrl: string
-  readonly previewPosterSrcset?: string
-  readonly durationSeconds: number
-  readonly aspectRatio: string
-  readonly resolution: string
   /**
    * Optional 1-to-1 Original Photo corresponding to `previewVideoUrl`
    * for illustrating `Original Photo -> Generated Video`.
@@ -92,10 +80,23 @@ export interface SingleImageTemplateConfig {
   readonly maxFileSizeMb: number
   /** Concise authorization & privacy notice tailored to this template type */
   readonly uploadPrivacyNotice?: string
+}
+
+export interface SingleImageTemplateConfig extends SingleImageInputConfig {
+  readonly workflowId?: string
+  readonly generationMode?: SingleImageGenerationMode
+  readonly previewVideoUrl: string
+  readonly previewPosterUrl: string
+  readonly previewPosterSrcset?: string
+  readonly durationSeconds: number
+  readonly aspectRatio: string
+  readonly resolution: string
   readonly creditsCost: number
   readonly creditsAvailable?: boolean
-  readonly singleGenerationPrice: SingleGenerationPriceConfig
+  readonly singleGenerationPrice: SingleGenerationPriceConfig | null
 }
+
+export type SingleImageGeneratorConfig = SingleImageInputConfig | SingleImageTemplateConfig
 
 export interface GeneratorUserContext {
   readonly isAuthenticated: boolean

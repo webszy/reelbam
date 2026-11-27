@@ -14,13 +14,13 @@ import type {
   GeneratorUserContext,
   ImageUploadState,
   SelectedInputImage,
-  SingleImageTemplateConfig,
+  SingleImageGeneratorConfig,
 } from './types'
 
 const props = withDefaults(defineProps<{
   /** Single fixed template configuration for this page */
-  template: SingleImageTemplateConfig
-  user: GeneratorUserContext
+  template: SingleImageGeneratorConfig
+  user?: GeneratorUserContext
   state?: GeneratorLifecycleState
   selectedImage?: SelectedInputImage | null
   uploadState?: ImageUploadState | null
@@ -31,6 +31,7 @@ const props = withDefaults(defineProps<{
   creationsHref?: string
   allowSampleSelect?: boolean
 }>(), {
+  user: undefined,
   state: undefined,
   selectedImage: null,
   uploadState: null,
@@ -79,6 +80,7 @@ const emit = defineEmits<{
 }>()
 
 const uploaderRef = ref<InstanceType<typeof ImageUploader> | null>(null)
+const videoTemplate = computed(() => 'previewVideoUrl' in props.template ? props.template : null)
 
 const resolvedState = computed<GeneratorLifecycleState>(() => {
   if (props.state) return props.state
@@ -124,7 +126,7 @@ const hasReadyImage = computed(() =>
 )
 
 const safeReturnTo = computed(() => {
-  const candidate = props.user.returnToPath || `/templates/${props.template.slug}`
+  const candidate = props.user?.returnToPath || `/templates/${props.template.slug}`
   if (!candidate.startsWith('/') || candidate.startsWith('//') || candidate.includes('://')) {
     return `/templates/${props.template.slug}`
   }
@@ -132,29 +134,30 @@ const safeReturnTo = computed(() => {
 })
 
 function onGenerateWithCredits() {
-  if (!props.selectedImage || !hasReadyImage.value) return
+  if (!props.user || !videoTemplate.value || !props.selectedImage || !hasReadyImage.value) return
   emit('generate-with-credits', {
     templateId: props.template.id,
     templateSlug: props.template.slug,
-    creditsCost: props.template.creditsCost,
+    creditsCost: videoTemplate.value.creditsCost,
     image: props.selectedImage,
   })
 }
 
 function onGenerateOnce() {
-  if (!props.selectedImage || !hasReadyImage.value) return
+  if (!props.user || !videoTemplate.value?.singleGenerationPrice || !props.selectedImage || !hasReadyImage.value) return
   emit('generate-once', {
     templateId: props.template.id,
     templateSlug: props.template.slug,
-    productKey: props.template.singleGenerationPrice.productKey,
+    productKey: videoTemplate.value.singleGenerationPrice.productKey,
     image: props.selectedImage,
   })
 }
 
 function onBuyCredits() {
+  if (!props.user || !videoTemplate.value) return
   emit('buy-credits', {
     templateSlug: props.template.slug,
-    requiredCredits: props.template.creditsCost,
+    requiredCredits: videoTemplate.value.creditsCost,
     availableCredits: Math.max(0, props.user.availableCredits ?? 0),
   })
 }
@@ -184,13 +187,15 @@ defineExpose({ focusUpload })
       <!-- Left on Desktop / #2 on Mobile: Video Effect Preview -->
       <div class="slot-media">
         <TemplatePreview
-          :template="template"
+          v-if="videoTemplate"
+          :template="videoTemplate"
           :state="resolvedState"
           :selected-image="selectedImage"
           :result="result"
           :allow-sample-select="allowSampleSelect"
           @use-sample-image="emit('use-sample-image')"
         />
+        <slot v-else name="artwork" />
       </div>
 
       <!-- Right #1 on Desktop / #1 on Mobile: Category, H1, Specs, Description -->
@@ -202,9 +207,9 @@ defineExpose({ focusUpload })
       <div class="slot-controls">
         <!-- Completed Result Controls -->
         <GenerationResult
-          v-if="isCompleted && result"
+          v-if="isCompleted && result && videoTemplate"
           :result="result"
-          :template="template"
+          :template="videoTemplate"
           :selected-image="selectedImage"
           :creations-href="creationsHref"
           @download="emit('download-result', { result: $event })"
@@ -244,9 +249,10 @@ defineExpose({ focusUpload })
           />
 
           <GenerationActions
-            :credits-cost="template.creditsCost"
-            :credits-available="template.creditsAvailable"
-            :single-price="template.singleGenerationPrice"
+            v-if="videoTemplate"
+            :credits-cost="videoTemplate.creditsCost"
+            :credits-available="videoTemplate.creditsAvailable"
+            :single-price="videoTemplate.singleGenerationPrice"
             :user="user"
             :has-ready-image="hasReadyImage"
             :state="resolvedState"

@@ -57,5 +57,8 @@ useHead(() => {
 </script>
 
 <template>
-  <TemplateLanding v-if="view" :key="view.template.id" :view="view" />
+  <TemplateLanding
+    v-if="view" :key="view.template.id"
+    :title="view.template.title" :generator="view.generator" :page="view.page"
+  />
 </template>

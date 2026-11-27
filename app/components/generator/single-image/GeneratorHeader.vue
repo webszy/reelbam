@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { formatCompactSeconds, type SingleImageTemplateConfig } from './types'
+import { formatCompactSeconds, type SingleImageGeneratorConfig } from './types'
 
 const props = defineProps<{
-  template: SingleImageTemplateConfig
+  template: SingleImageGeneratorConfig
 }>()
 
-const unifiedSpecs = computed(() =>
-  `${props.template.aspectRatio} · ${formatCompactSeconds(props.template.durationSeconds)} · ${props.template.resolution}`,
-)
+const unifiedSpecs = computed(() => {
+  const template = props.template
+  return 'aspectRatio' in template
+    ? `${template.aspectRatio} · ${formatCompactSeconds(template.durationSeconds)} · ${template.resolution}`
+    : ''
+})
 </script>
 
 <template>
@@ -25,7 +28,7 @@ const unifiedSpecs = computed(() =>
     </h1>
 
     <!-- 3. Unified Video Specifications (shown once here, not duplicated on video) -->
-    <p class="gen-specs" aria-label="Output video specifications">
+    <p v-if="unifiedSpecs" class="gen-specs" aria-label="Output video specifications">
       {{ unifiedSpecs }}
     </p>
 

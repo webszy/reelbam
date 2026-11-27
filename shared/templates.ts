@@ -23,6 +23,7 @@ export interface TemplateInputField {
 export interface TemplateGenerationOptions {
   aspectRatio: string
   duration: number
+  resolution: string
 }
 
 export interface TemplatePricing {
@@ -76,7 +77,7 @@ export interface TemplateWheelTheme {
 /** ffprobe format.duration on 2026-10-31 for every file in public/assets/templates. */
 const DEMO_PREVIEW_DURATION_SECONDS = 6.041667
 const DEMO_PREVIEW_UPLOAD_DATE = '2026-10-31'
-const VERTICAL_6S: TemplateGenerationOptions = { aspectRatio: '9:16', duration: 6 }
+const VERTICAL_6S: TemplateGenerationOptions = { aspectRatio: '9:16', duration: 6, resolution: '720p' }
 
 function demoPoster(asset: string) {
   const posterUrl = `/assets/templates/${asset}/poster.jpg`
@@ -112,7 +113,7 @@ export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
     inputFields: textFields('A person in a dark coat', 'Walks slowly toward the neon', 'Rain on the pavement, no extra crowd'),
     generationOptions: VERTICAL_6S,
     seoTitle: 'Night Walk AI Video Template',
-    seoDescription: 'A quiet neon street, wet pavement, and a slow walk into the lights. Describe the character and action for this 9:16 template.',
+    seoDescription: 'Explore the Night Walk video template. Watch a six-second neon street scene and try a photo in the single-image generator.',
     featured: true,
     publishedAt: '2026-10-12T00:00:00.000Z',
     status: 'published',

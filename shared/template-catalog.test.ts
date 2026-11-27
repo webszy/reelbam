@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { exhibitionFilms, getDemoFilm } from '../app/utils/exhibition-films.ts'
 import { validateTemplateFields } from './template-form.ts'
 import { isQualifiedVideoSample, templateStructuredData } from './template-seo.ts'
-import { DEMO_TEMPLATES, getPublishedTemplateBySlug, getTemplateBySlug, listFeaturedTemplates, listPublishedTemplates, type TemplateInputField } from './templates.ts'
-import { resolveTemplateView } from './template-view.ts'
+import { DEMO_TEMPLATES, getPublishedTemplateBySlug, getTemplateBySlug, listFeaturedTemplates, listPublishedTemplates, singleGenerationOffer, type TemplateInputField } from './templates.ts'
+import { imageGeneratorInput, resolveTemplateView } from './template-view.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -44,14 +44,34 @@ test('the original demo URL opens the first concept and invalid selections have 
   }
 })
 
-test('Night Walk keeps its own form and has no placeholder recommendations or private prompt', () => {
+test('Night Walk opens its own image generator with the catalog media, specifications and both quotes', () => {
   const night = resolveTemplateView('night-walk')
   assert.ok(night)
-  assert.equal(night.page.h1, 'Night Walk AI Video')
-  assert.deepEqual(night.template.inputFields.map(field => field.key), ['character', 'action', 'details'])
-  assert.deepEqual(night.template.generationOptions, { aspectRatio: '9:16', duration: 6 })
+  const { template, generator } = night
+  const offer = singleGenerationOffer(template.pricing)
+  assert.ok(offer)
+  assert.equal(`${generator.name} ${generator.nameAccent}`, template.title)
+  assert.equal(generator.slug, template.slug)
+  assert.equal(generator.previewVideoUrl, template.previewVideoUrl)
+  assert.equal(generator.previewPosterUrl, template.posterUrl)
+  assert.equal(generator.creditsCost, template.pricing.creditCost)
+  assert.deepEqual(generator.singleGenerationPrice, { productKey: offer.productKey, amountMinor: offer.amount, currency: offer.currency })
+  assert.deepEqual([generator.aspectRatio, generator.durationSeconds, generator.resolution], ['9:16', 6, '720p'])
+  assert.ok(generator.supportedMimeTypes.includes('image/jpeg'))
   assert.doesNotMatch(JSON.stringify(night), /internal-template-prompt/)
-  assert.deepEqual(night.related, [])
+  assert.deepEqual(night.page.relatedTemplates, [])
+})
+
+test('concept image inputs preserve the selected artwork identity without a video or quote', () => {
+  for (const film of exhibitionFilms.filter(film => film.type === 'placeholder')) {
+    const input = imageGeneratorInput({ ...film, slug: film.id, description: film.status })
+    assert.equal([input.name, input.nameAccent].filter(Boolean).join(' '), film.title)
+    assert.equal(input.category, film.category)
+    assert.equal(input.slug, film.id)
+    assert.equal('previewVideoUrl' in input, false)
+    assert.equal('creditsCost' in input, false)
+    assert.equal('singleGenerationPrice' in input, false)
+  }
 })
 
 test('template fields validate text, length, and select options', () => {
@@ -75,9 +95,13 @@ test('VideoObject is emitted only for measured preview files', () => {
   assert.equal(videos.length, 1)
   assert.equal(videos[0]?.contentUrl, 'https://reelbam.app/assets/templates/night-walk/preview.mp4')
   assert.equal(videos[0]?.duration, 'PT6.042S')
-  assert.equal(isQualifiedVideoSample({ ...night.page.samples[0]!, durationSeconds: undefined }), false)
+  assert.equal(isQualifiedVideoSample({ ...night.sample, durationSeconds: undefined }), false)
   const webpage = graph.find(item => item['@type'] === 'WebPage')
   assert.equal(webpage?.url, 'https://reelbam.app/templates/night-walk')
+  const faq = graph.find(item => item['@type'] === 'FAQPage')
+  assert.deepEqual(faq?.mainEntity, night.page.faqs?.map(({ question, answer }) => ({
+    '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer },
+  })))
 })
 
 test('app code does not contain the private prompt marker', () => {

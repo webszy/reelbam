@@ -5,7 +5,7 @@ export default defineNuxtConfig({
   devtools: { enabled: true },
   modules: ['@nuxt/eslint', '@nuxt/ui', ...(clerkConfigured ? ['@clerk/nuxt'] : [])],
   build: { transpile: ['@clerk/nuxt'] },
-  css: ['~/assets/css/main.css', '~/assets/css/template-detail.css'],
+  css: ['~/assets/css/main.css'],
   nitro: { preset: 'cloudflare-module' },
   runtimeConfig: {
     creemPaymentEnabled,

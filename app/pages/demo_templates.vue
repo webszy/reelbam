@@ -1,50 +1,46 @@
 <script setup lang="ts">
 import { getDemoFilm } from '~/utils/exhibition-films'
-import type { TemplateInputField } from '~~/shared/templates'
+import { imageGeneratorInput } from '~~/shared/template-view'
 
 definePageMeta({ key: route => route.fullPath.replace(/#.*$/, '') })
 
 const film = getDemoFilm(useRoute().query.template)
 if (!film) throw createError({ statusCode: 404, statusMessage: 'Demo not found', fatal: true })
 
-const fields: TemplateInputField[] = [
-  { key: 'subject', label: 'Subject', type: 'text', placeholder: 'Who or what is in the frame?', required: true, maxLength: 80 },
-  { key: 'action', label: 'Action', type: 'text', placeholder: 'Describe one movement', required: true, maxLength: 140 },
-  { key: 'details', label: 'Additional details', type: 'textarea', placeholder: 'Lighting, texture, or camera direction', required: false, maxLength: 280 },
-]
+const generator = imageGeneratorInput({
+  ...film,
+  slug: film.id,
+  description: `Try a photo in the ${film.title} demo. Video generation for this concept is coming soon.`,
+})
 
 useSeoMeta({
   title: `${film.title} generator demo`,
-  description: `Explore the ${film.title} concept and try its video generator form.`,
+  description: generator.description,
   robots: 'noindex',
 })
 </script>
 
 <template>
-  <article class="tpl tpl-hero" aria-labelledby="demo-title">
-    <div class="tpl-wrap tpl-hero-grid">
-      <div id="create" class="tpl-hero-copy">
-        <nav class="tpl-crumbs" aria-label="Breadcrumb">
-          <ol>
-            <li><NuxtLink to="/">Home</NuxtLink></li>
-            <li aria-current="page">{{ film.title }}</li>
-          </ol>
-        </nav>
-        <h1 id="demo-title">{{ film.title }} AI Video</h1>
-        <p class="tpl-lede">Try the demo form. Video generation for this concept is coming soon.</p>
-        <TemplatePromptForm :fields="fields">
-          <button class="tpl-btn" type="submit" aria-describedby="demo-availability">Check demo fields</button>
-          <p id="demo-availability" class="tpl-availability">Your demo inputs stay in this browser.</p>
-        </TemplatePromptForm>
-      </div>
-      <div class="tpl-hero-side">
-        <div class="tpl-samples is-single">
-          <figure class="tpl-video">
-            <div class="tpl-video-frame"><HomeFilmPlaceholder :film="film" /></div>
-            <figcaption>{{ film.category }} · Concept artwork</figcaption>
-          </figure>
-        </div>
-      </div>
-    </div>
-  </article>
+  <TemplateLanding :title="film.title" :generator="generator">
+    <template #artwork>
+      <figure class="concept-art">
+        <div class="concept-print"><HomeFilmPlaceholder :film="film" /></div>
+        <figcaption>Concept artwork · {{ film.status }}</figcaption>
+      </figure>
+    </template>
+  </TemplateLanding>
 </template>
+
+<style scoped>
+.concept-art { display: grid; gap: 8px; justify-items: center; color: var(--muted); font: 500 12px/1.4 var(--sans); }
+.concept-print {
+  position: relative;
+  height: clamp(460px, calc(100svh - 196px), 640px);
+  max-width: 100%;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  border-radius: 12px;
+}
+@media (max-width: 1023px) { .concept-print { height: clamp(420px, 64svh, 540px); } }
+@media (max-width: 859px) { .concept-print { height: clamp(270px, 44svh, 360px); } }
+</style>

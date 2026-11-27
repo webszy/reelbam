@@ -131,7 +131,7 @@ function guardSwipeClick(event: MouseEvent) {
       <p class="explore-hint">
         <span class="hint-cross" aria-hidden="true">✣</span>
         <span v-if="films.length > 1 && !paused" class="mouse-hint">Move to explore</span>
-        <span class="click-hint">{{ film.type === 'published' ? 'Click to create' : 'Try the demo form' }}</span>
+        <span class="click-hint">{{ film.type === 'published' ? 'Click to create' : 'Try the demo' }}</span>
         <span v-if="films.length > 1" class="touch-hint">Swipe to explore</span>
       </p>
       <div class="transport">
