@@ -1,0 +1,370 @@
+<script setup lang="ts">
+import {
+  formatSinglePrice,
+  type GeneratorActionIntent,
+  type GeneratorLifecycleState,
+  type GeneratorUserContext,
+  type SingleGenerationPriceConfig,
+} from './types'
+
+const props = withDefaults(defineProps<{
+  creditsCost: number
+  creditsAvailable?: boolean
+  singlePrice: SingleGenerationPriceConfig
+  user: GeneratorUserContext
+  hasReadyImage: boolean
+  state: GeneratorLifecycleState
+  busy?: boolean
+}>(), {
+  creditsAvailable: true,
+  busy: false,
+})
+
+const emit = defineEmits<{
+  'generate-with-credits': []
+  'generate-once': []
+  'buy-credits': []
+  'sign-in': [intent: GeneratorActionIntent]
+}>()
+
+const formattedPrice = computed(() => formatSinglePrice(props.singlePrice))
+const singleAvailable = computed(() => props.singlePrice.available !== false)
+
+const userCredits = computed(() =>
+  props.user.isAuthenticated ? Math.max(0, props.user.availableCredits ?? 0) : null,
+)
+
+const hasSufficientCredits = computed(() =>
+  props.user.isAuthenticated
+  && userCredits.value !== null
+  && userCredits.value >= props.creditsCost
+  && props.state !== 'insufficient_credits',
+)
+
+const secondaryTitle = computed(() =>
+  hasSufficientCredits.value ? 'Generate with credits' : 'Buy credits',
+)
+
+const secondaryBalanceText = computed(() => {
+  if (!props.user.isAuthenticated || userCredits.value === null) {
+    return 'Sign in to view balance'
+  }
+  return `Balance: ${userCredits.value} ${userCredits.value === 1 ? 'Credit' : 'Credits'}`
+})
+
+const inputLocked = computed(() => !props.hasReadyImage || props.busy)
+
+function handleSinglePurchase() {
+  if (inputLocked.value || !singleAvailable.value) return
+  if (!props.user.isAuthenticated) {
+    emit('sign-in', 'single_purchase')
+    return
+  }
+  emit('generate-once')
+}
+
+function handleCreditsAction() {
+  if (inputLocked.value || !props.creditsAvailable) return
+  if (!props.user.isAuthenticated) {
+    emit('sign-in', 'buy_credits')
+    return
+  }
+  if (!hasSufficientCredits.value) {
+    emit('buy-credits')
+    return
+  }
+  emit('generate-with-credits')
+}
+</script>
+
+<template>
+  <section class="actions-section" aria-label="Generation actions">
+    <div class="step-row">
+      <span class="step-title">
+        <span class="step-badge">02</span>
+        <span>GENERATE</span>
+      </span>
+    </div>
+
+    <!-- Inline State Notice (when Sign In Required or Insufficient Credits preview state is active) -->
+    <div v-if="state === 'sign_in_required'" class="state-notice" role="status">
+      <p>Sign in to continue. Your uploaded image will stay preserved on this page.</p>
+      <button type="button" class="notice-cta" @click="emit('sign-in', 'single_purchase')">
+        Sign in →
+      </button>
+    </div>
+
+    <div v-else-if="state === 'insufficient_credits'" class="state-notice" role="status">
+      <p>
+        Not enough credits ({{ userCredits ?? 0 }}/{{ creditsCost }}). Generate once directly or buy credits.
+      </p>
+    </div>
+
+    <!-- Fixed Commercial Priority:
+         Left / Top = Primary (#F86A24) "Generate once"
+         Right / Bottom = Secondary (Dark) "Generate with credits" / "Buy credits" -->
+    <div class="dual-buttons">
+      <!-- Primary Button: Always Generate once (#F86A24) -->
+      <button
+        type="button"
+        class="action-btn action-btn--primary"
+        :disabled="inputLocked || !singleAvailable"
+        @click="handleSinglePurchase"
+      >
+        <span class="btn-top-line">
+          <span class="btn-label">Generate once</span>
+          <span class="btn-amount">{{ singleAvailable ? formattedPrice : 'Unavailable' }}</span>
+        </span>
+        <span class="btn-helper">One-time payment</span>
+      </button>
+
+      <!-- Secondary Button: Generate with credits (or Buy credits when insufficient) -->
+      <button
+        type="button"
+        class="action-btn action-btn--secondary"
+        :disabled="inputLocked || !creditsAvailable"
+        @click="handleCreditsAction"
+      >
+        <span class="btn-top-line">
+          <span class="btn-label">{{ secondaryTitle }}</span>
+          <span class="btn-amount">{{ creditsAvailable ? `${creditsCost} Credits` : 'Unavailable' }}</span>
+        </span>
+        <span class="btn-helper">{{ secondaryBalanceText }}</span>
+      </button>
+    </div>
+
+    <p class="supporting-copy" :class="{ 'is-prompt': !hasReadyImage }">
+      <template v-if="!hasReadyImage">
+        Upload a valid image in Step 01 to enable video generation.
+      </template>
+      <template v-else>
+        One video. No subscription required.
+      </template>
+    </p>
+  </section>
+</template>
+
+<style scoped>
+.actions-section {
+  container-type: inline-size;
+  display: grid;
+  gap: 10px;
+  padding-top: 4px;
+  min-width: 0;
+}
+
+.step-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.step-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--paper, #f5f3ed);
+  font: 600 11px/1.2 var(--sans, 'Exhibit Sans', sans-serif);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.step-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 18px;
+  padding-inline: 5px;
+  border-radius: 999px;
+  border: 1px solid rgb(248 106 36 / 48%);
+  color: #ffb693;
+  font: 600 10px/1 var(--sans, 'Exhibit Sans', sans-serif);
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.state-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid rgb(248 106 36 / 32%);
+  background: rgb(248 106 36 / 8%);
+}
+
+.state-notice p {
+  margin: 0;
+  color: var(--paper, #f5f3ed);
+  font: 450 12px/1.4 var(--sans, 'Exhibit Sans', sans-serif);
+}
+
+.notice-cta {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--brand-accent, #f86a24);
+  color: #101110;
+  font: 650 11.5px/1.2 var(--sans, 'Exhibit Sans', sans-serif);
+  white-space: nowrap;
+}
+
+/* Equal-Height Crisp Dual Buttons */
+.dual-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.action-btn {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: 60px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  text-align: left;
+  font-family: var(--sans, 'Exhibit Sans', sans-serif);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 100ms ease;
+}
+
+.btn-top-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.btn-label {
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.btn-amount {
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.btn-helper {
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Primary Button: Always Brand Orange #F86A24 (Highest Visual Priority) */
+.action-btn--primary {
+  border: 1px solid var(--brand-accent, #f86a24);
+  background: var(--brand-accent, #f86a24);
+  color: #101110;
+}
+
+.action-btn--primary .btn-helper {
+  color: rgb(16 17 16 / 76%);
+}
+
+.action-btn--primary:hover:not(:disabled) {
+  background: #ff7a36;
+  border-color: #ff7a36;
+}
+
+.action-btn--primary:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+/* Disabled Primary still retains muted warm orange priority cue while clearly non-interactive */
+.action-btn--primary:disabled {
+  border-color: rgb(248 106 36 / 38%);
+  background: rgb(248 106 36 / 36%);
+  color: rgb(16 17 16 / 82%);
+  cursor: not-allowed;
+  transform: none;
+}
+
+.action-btn--primary:disabled .btn-helper {
+  color: rgb(16 17 16 / 68%);
+}
+
+/* Secondary Button: Dark Background, Light Text, Fine Border */
+.action-btn--secondary {
+  border: 1px solid var(--line, #393a35);
+  background: var(--surface, #191a18);
+  color: var(--paper, #f5f3ed);
+}
+
+.action-btn--secondary .btn-amount {
+  color: var(--subtle, #c5c3bb);
+  font-weight: 600;
+}
+
+.action-btn--secondary .btn-helper {
+  color: var(--muted, #a4a59b);
+}
+
+.action-btn--secondary:hover:not(:disabled) {
+  background: var(--surface-raised, #232421);
+  border-color: #54564e;
+}
+
+.action-btn--secondary:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.action-btn--secondary:disabled {
+  border-color: rgb(57 58 53 / 75%);
+  background: #151614;
+  color: rgb(245 243 237 / 42%);
+  cursor: not-allowed;
+  transform: none;
+}
+
+.action-btn--secondary:disabled .btn-amount,
+.action-btn--secondary:disabled .btn-helper {
+  color: rgb(164 165 155 / 45%);
+}
+
+.action-btn:focus-visible {
+  outline: 2px solid var(--ember, #ff7653);
+  outline-offset: 2px;
+}
+
+.supporting-copy {
+  margin: 0;
+  color: var(--muted, #a4a59b);
+  font: 450 12px/1.35 var(--sans, 'Exhibit Sans', sans-serif);
+  text-align: center;
+}
+
+.supporting-copy.is-prompt {
+  color: var(--subtle, #c5c3bb);
+}
+
+/* Stack vertically (Primary on top, Secondary below) whenever container < 490px */
+@container (max-width: 490px) {
+  .dual-buttons {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .dual-buttons {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .action-btn {
+    transition: none;
+  }
+}
+</style>
