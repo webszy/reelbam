@@ -44,18 +44,16 @@ html:has(.site-shell--template) {
 }
 
 .site-shell--template .brand,
-.site-shell--template .nav a,
 .site-shell--template .site-footer,
 .site-shell--template .site-footer .nav a {
   color: var(--tpl-fg);
 }
 
-.site-shell--template .nav a {
+.site-shell--template .nav a:where(:not(.nav-sign-in)) {
   color: var(--tpl-muted);
 }
 
-.site-shell--template .nav a.router-link-exact-active,
-.site-shell--template .nav a:hover,
+.site-shell--template .nav a:where(:not(.nav-sign-in)):is(.router-link-exact-active, :hover),
 .site-shell--template .brand:hover {
   color: var(--tpl-fg);
 }

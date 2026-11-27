@@ -56,19 +56,33 @@ const createHref = featured ? `/templates/${featured.slug}#create` : '/templates
 }
 .exhibit-brand { display: inline-flex; align-items: center; width: fit-content; }
 .exhibit-nav { display: flex; align-items: center; gap: clamp(18px, 2.4vw, 38px); }
-.exhibit-nav a, .exhibit-account :deep(a), .exhibit-account :deep(button:not(.cl-userButtonTrigger)) { font: 500 12px/1.3 var(--sans); color: var(--subtle); }
+.exhibit-nav a,
+.exhibit-account :deep(a:where(:not(.nav-sign-in))),
+.exhibit-account :deep(button:not(.cl-userButtonTrigger, .nav-sign-in)) {
+  font: 500 12px/1.3 var(--sans);
+  color: var(--subtle);
+}
 .exhibit-nav a { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; }
-.exhibit-nav [aria-current='page'], .exhibit-nav a:hover, .exhibit-account :deep(button:hover) { color: var(--paper); }
+.exhibit-nav [aria-current='page'],
+.exhibit-nav a:hover,
+.exhibit-account :deep(button:where(:not(.nav-sign-in)):hover) { color: var(--paper); }
 .exhibit-nav [aria-current='page']::before { content: ''; width: 5px; height: 5px; background: var(--ember); border-radius: 50%; }
 .exhibit-account { justify-self: end; }
-.exhibit-account :deep(button:not(.cl-userButtonTrigger)) { padding: 8px 0; background: transparent; box-shadow: none; }
+.exhibit-account :deep(button:not(.cl-userButtonTrigger, .nav-sign-in)) { padding: 8px 0; background: transparent; box-shadow: none; }
 .exhibit-create { display: inline-flex; align-items: center; justify-content: center; justify-self: end; gap: 12px; min-height: 37px; padding: 0 16px; border-radius: 3px; background: var(--paper); color: var(--on-primary); font-size: 12px; font-weight: 600; }
 .exhibit-create:hover { background: var(--primary-hover); }
+.exhibit-account:has(.nav-sign-in) + .exhibit-create {
+  background: var(--overlay);
+  color: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+  &:hover { background: var(--surface); }
+}
 @media (max-width: 650px) {
   .exhibit-header { grid-template-columns: 1fr auto; gap: 6px 15px; padding-block: 18px 24px; }
   .exhibit-create { grid-column: 2; grid-row: 1; min-height: 34px; padding-inline: 13px; }
   .exhibit-nav { grid-row: 2; grid-column: 1; gap: 19px; }
   .exhibit-account { grid-row: 2; grid-column: 2; }
-  .exhibit-nav a, .exhibit-account :deep(button:not(.cl-userButtonTrigger)) { font-size: 11px; }
+  .exhibit-nav a,
+  .exhibit-account :deep(button:not(.cl-userButtonTrigger, .nav-sign-in)) { font-size: 11px; }
 }
 </style>
