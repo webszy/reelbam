@@ -32,7 +32,7 @@ pnpm dev
 
 ## Clerk
 
-在 `.env` 和 `.dev.vars` 填入你自己的 `NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY`、`NUXT_CLERK_SECRET_KEY`，并在 Clerk 配置允许的应用域名和 OAuth 回调。登录后默认回到 `/`，定价页发起的登录返回 `/pricing`。
+在 `.env` 和 `.dev.vars` 填入你自己的 `NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY`、`NUXT_CLERK_SECRET_KEY`，并在 Clerk 配置允许的应用域名和 OAuth 回调。登录或注册完成后返回打开登录入口时的站内页面，保留查询参数和锚点。直接访问 `/login` 且没有有效返回地址时，登录后回到首页。
 
 D1 用户通过受保护 API 中的 `ensureLocalUser` 按需同步；`/api/me` 返回基本资料和有效额度。保留原项目 Clerk 2.6.21 的 runtimeConfig 合并 patch，版本已固定，升级 SDK 时应重新检查该 patch。
 

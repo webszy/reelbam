@@ -10,7 +10,7 @@ const pending = ref(false)
 const message = ref('')
 async function checkout() {
   if (pending.value || !config.public.creemPaymentEnabled) return
-  if (!isSignedIn.value) { open('/pricing'); return }
+  if (!isSignedIn.value) { open(); return }
   pending.value = true
   message.value = ''
   // Persist retries through navigation/network failure; the server binds this key to its owner and pack.

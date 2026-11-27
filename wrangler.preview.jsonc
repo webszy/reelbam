@@ -10,6 +10,14 @@
     "binding": "ASSETS",
     "directory": ".output/public"
   },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "reelbam-preview",
+      "database_id": "3d6eed70-2669-40ca-aaa1-01b327226cfc",
+      "migrations_dir": "drizzle"
+    }
+  ],
   "vars": {
     "APP_ENVIRONMENT": "production",
     "APP_URL": "https://reelbam-preview.cycceme.workers.dev",

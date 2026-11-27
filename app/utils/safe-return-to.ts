@@ -1,45 +1,16 @@
-/**
- * Exact allowlist for post-login return destinations used by Checkout entry.
- * Only `/pricing` is accepted; everything else falls back to the home page.
- */
+import type { Router } from 'vue-router'
 
-export const PRICING_RETURN_TO = '/pricing' as const
+const localOrigin = 'https://reelbam.invalid'
 
-const ALLOWED_RETURN_TO = new Set<string>([PRICING_RETURN_TO])
+export function resolveSafeReturnTo(raw: unknown, router: Router): string {
+  if (typeof raw !== 'string' || !raw.startsWith('/') || raw.startsWith('//')
+    || raw !== raw.trim() || /[\\\r\n\t]/.test(raw)) return '/'
 
-/**
- * Resolve a framework-parsed `returnTo` query value.
- * Accepts only the exact allowlisted path. Rejects absolute URLs,
- * protocol-relative URLs, backslash-confused values, encoded externals,
- * and any other unapproved path.
- */
-export function resolveSafeReturnTo(
-  raw: unknown,
-  fallback = '/',
-): string {
-  if (typeof raw !== 'string') {
-    return fallback
-  }
+  const url = new URL(raw, localOrigin)
+  if (url.origin !== localOrigin || url.pathname.startsWith('//') || /%(?:2f|5c)/i.test(url.pathname)) return '/'
 
-  // Reject whitespace, empty, absolute, protocol-relative, backslash, query/hash.
-  if (
-    raw.length === 0
-    || raw !== raw.trim()
-    || raw.includes('\\')
-    || raw.includes('://')
-    || raw.startsWith('//')
-    || raw.includes('?')
-    || raw.includes('#')
-    || !raw.startsWith('/')
-    || raw.startsWith('//')
-  ) {
-    return fallback
-  }
+  const { name } = router.resolve(url.pathname)
+  if (!name || name === 'login') return '/'
 
-  // Normalize trailing slash only for root-style; exact match required.
-  if (!ALLOWED_RETURN_TO.has(raw)) {
-    return fallback
-  }
-
-  return raw
+  return url.pathname + url.search + url.hash
 }
