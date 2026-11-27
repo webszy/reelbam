@@ -68,7 +68,7 @@ export function createServerTemplateRegistry(catalog: ServerTemplateCatalog = {}
         durationSeconds: template.generationOptions.duration,
         aspectRatio: template.generationOptions.aspectRatio,
       },
-      inputFields: template.inputFields,
+      inputFields: config.inputFields,
     })
   }
   return new TemplateRegistry(definitions)

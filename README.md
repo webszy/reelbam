@@ -69,7 +69,7 @@ pnpm exec wrangler d1 execute DB --local --file /absolute/path/to/your-products.
 
 支付成功回跳页展示本地订单状态。Credits 由验签并匹配订单的 `checkout.completed` 回调发放。`refund.created` 处理 Creem 已发起的退款，`dispute.created` 记录已开启的争议。
 
-**单次生成进度**。模板页从配置展示两种报价，目前仅开放免费校验输入。`server/templates/engine.ts` 为可解析的模板提供账本兼容的 Credits 报价和绑定模板版本、规范化输入、模型、生成参数及一次成功生成的单次报价。正式模型和公开任务提交入口就绪后，还需接通模板专属订单、付款后发放单次权益、任务占用、成功核销和技术失败返还，并用同一订单和任务键保证重试幂等。映射单次商品 ID 本身不会开放收款。
+**单次生成进度**。模板页从配置展示两种报价，当前可以在浏览器中免费预览、替换和移除所选照片。`server/templates/engine.ts` 为可解析的模板提供账本兼容的 Credits 报价和绑定模板版本、规范化输入、模型、生成参数及一次成功生成的单次报价。正式模型和公开任务提交入口就绪后，还需接通模板专属订单、付款后发放单次权益、任务占用、成功核销和技术失败返还，并用同一订单和任务键保证重试幂等。映射单次商品 ID 本身不会开放收款。
 
 <details>
 <summary>V1 计费变更文件清单</summary>
@@ -77,7 +77,7 @@ pnpm exec wrangler d1 execute DB --local --file /absolute/path/to/your-products.
 | 范围 | 文件 |
 | --- | --- |
 | 商品、模板及使用说明 | `shared/billing-catalog.ts`、`shared/templates.ts`、`shared/template-view.ts`、`README.md` |
-| Pricing 与模板页面 | `app/components/billing/Plans.vue`、`Benefits.vue`、`Faq.vue`、`CheckoutButton.vue`、`ClerkCheckoutButton.client.vue`、`app/components/template/GeneratorForm.vue`、`app/components/template/Landing.vue` |
+| Pricing 与模板页面 | `app/components/billing/Plans.vue`、`Benefits.vue`、`Faq.vue`、`CheckoutButton.vue`、`ClerkCheckoutButton.client.vue`、`app/components/generator/single-image/GenerationActions.vue`、`app/components/template/Landing.vue` |
 | 商品种子与渠道映射 | `scripts/generate-catalog.mjs`、`database/catalog.sql`、`database/configure-products.sql.example` |
 | 数据结构及迁移 | `packages/data/src/schema/billing-values.ts`、`packages/data/src/schema/billing.ts`、`drizzle/0004_v1_pricing.sql`、`drizzle/meta/0004_snapshot.json`、`drizzle/meta/_journal.json` |
 | 商品可用性、Checkout 与模板报价 | `server/api/billing/credit-packs.get.ts`、`server/services/billing-checkout.ts`、`server/types/billing.ts`、`server/templates/engine.ts`、`server/utils/zBilling/application/create-checkout.ts`、`server/utils/zBilling/providers/creem.ts` |

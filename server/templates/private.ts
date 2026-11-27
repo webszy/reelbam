@@ -1,6 +1,6 @@
 /** Server-only template prompts. Do not import this module from app code or shared catalog data. */
 import type { GenerationMode, GenerationParameters } from '../../packages/video-contracts/src/public.ts'
-import { compileTemplatePrompt, TemplateEngineError, validateTemplateInputs } from '../../packages/template-core/src/index.ts'
+import { compileTemplatePrompt, TemplateEngineError, validateTemplateInputs, type TemplateInputField } from '../../packages/template-core/src/index.ts'
 import { getPublishedTemplateBySlug } from '../../shared/templates.ts'
 
 export interface PrivateTemplateConfig {
@@ -12,24 +12,26 @@ export interface PrivateTemplateConfig {
   readonly modelId: string
   readonly offlineModelIds?: Readonly<Partial<Record<'development' | 'test', string>>>
   readonly defaultParameters: Omit<GenerationParameters, 'durationSeconds' | 'aspectRatio'>
+  readonly inputFields: readonly TemplateInputField[]
   readonly prompt: string
 }
 
 const PRIVATE_TEMPLATES: Readonly<Record<string, PrivateTemplateConfig>> = {
-  'night-walk': prompt('tmpl_01_night_walk', 'night-walk', 'Quiet neon street, wet pavement, slow walk. Subject: {{character}}. Action: {{action}}. Detail: {{details}}.'),
-}
-
-function prompt(templateId: string, slug: string, body: string): PrivateTemplateConfig {
-  return {
-    templateId,
-    slug,
+  'night-walk': {
+    templateId: 'tmpl_01_night_walk',
+    slug: 'night-walk',
     templateVersion: 1,
     generationMode: 'text-to-video',
     modelId: 'unassigned',
     offlineModelIds: { development: 'mock-motion', test: 'mock-motion' },
     defaultParameters: { resolution: '720p' },
-    prompt: `internal-template-prompt ${slug}. ${body} No readable text. No logos.`,
-  }
+    inputFields: [
+      { key: 'character', type: 'text', required: true, maxLength: 80 },
+      { key: 'action', type: 'text', required: true, maxLength: 140 },
+      { key: 'details', type: 'textarea', required: false, maxLength: 280 },
+    ],
+    prompt: 'internal-template-prompt night-walk. Quiet neon street, wet pavement, slow walk. Subject: {{character}}. Action: {{action}}. Detail: {{details}}. No readable text. No logos.',
+  },
 }
 
 export function getPrivateTemplateConfig(slug: string): PrivateTemplateConfig | undefined {
@@ -47,5 +49,5 @@ export function renderPrivatePrompt(slug: string, fields: unknown): string | und
   if (config.templateId !== template.id || config.slug !== template.slug) {
     throw new TemplateEngineError('invalid_template', 'Public/private template identity mismatch')
   }
-  return compileTemplatePrompt(config.prompt, validateTemplateInputs(template, fields), template.inputFields)
+  return compileTemplatePrompt(config.prompt, validateTemplateInputs(config, fields), config.inputFields)
 }

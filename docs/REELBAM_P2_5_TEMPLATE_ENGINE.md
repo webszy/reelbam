@@ -40,7 +40,7 @@ workers/video-worker/src/catalog.ts
                        # 薄包装；仅注入已有 fixture ID
 ```
 
-`shared/templates.ts` 仍是唯一公开目录，保留七个 Published、一个 Draft、所有 6 秒参数、输入字段、标签、媒体和 SEO；`shared/template-view.ts`、表单和前端文件保持原样。没有复制另一份 `DEMO_TEMPLATES`。`server/templates/private.ts` 是唯一私有配置来源，原七段 Prompt 的正文及 ID/Slug 对应关系不变。
+P2.5 验收时，`shared/templates.ts` 含七个 Published 模板和一个 Draft。当前公开目录展示 Night Walk 的媒体、格式、分类、报价与 SEO。离线解析器从 `server/templates/private.ts` 读取 Prompt 和输入变量约束。
 
 Template Core 只依赖 `video-contracts`、`video-core` 和标准语言/Web API。Core 不读取 Nuxt RuntimeConfig、数据库或环境全局变量，不依赖 Vue、Clerk、Creem、D1/R2 或具体 Provider SDK。实际目录只在 Server Adapter 组合，Core 中没有站点模板/Prompt 数据副本。
 
@@ -58,7 +58,7 @@ Template Core 只依赖 `video-contracts`、`video-core` 和标准语言/Web API
 | `modelId` | 生产逻辑 Model，当前全部为 `unassigned` |
 | `offlineModelIds` | 显式 development/test 覆盖，当前为 `mock-motion` |
 | `promptTemplate` | 原私有 Prompt |
-| `inputFields` | 原 Public Template 字段，以结构兼容的纯 TS 类型传入 |
+| `inputFields` | `server/templates/private.ts` 中的输入变量及校验规则 |
 | `defaultParameters` | Public duration/aspectRatio + 私有 resolution/可选 seed/audio |
 
 `defaultParameters` 使用现有 `GenerationParameters`：`durationSeconds`、`resolution`、可选 `aspectRatio`、`seed`、`generateAudio`。客户端输入只能包含已声明表单字段，无法补齐或覆盖 `resolution`。当前可信服务端默认值为 `720p`，仍需通过 Model 和 Route 的能力检查。
@@ -90,7 +90,7 @@ Draft/Archived 在服务端公开入口被明确拒绝，未知身份返回 `tem
 - 非空值按 trim 后的 JavaScript UTF-16 长度检查 minLength/maxLength；可选空值不触发 minLength。Select 的非空值必须精确匹配已声明选项；配置中的选项必须非空、无首尾空白且不重复。
 - 默认值在 Registry 和 Validator 中使用相同约束检查，不能用非法默认值绕过字段规则。
 
-返回按字段定义顺序生成的冻结字符串对象。例如 Neon Night 会补出 `mood: 'quiet'` 和 `details: ''`。前端 `shared/template-form.ts` 继续只承担 UX，服务端重新校验。Core 已支持可选 minLength；现有 Public 字段没有配置 minLength，未来在公开表单配置该约束时需同步扩展其字段类型/UX，不能只依赖前端。
+服务端按声明顺序返回冻结的字符串对象。Night Walk 的可选变量 `details` 在缺省时取 `''`。公开页面的图片类型、大小和解码校验由单图上传组件负责。
 
 ## 6. Prompt Compiler
 
@@ -171,8 +171,8 @@ fixture 字节、大小、编码和存储逻辑未改；Mock 并没有真实生�
 
 ## 9. 新增热门模板的步骤
 
-1. 在唯一 `shared/templates.ts` 添加 Public Template：唯一稳定 ID/Slug、现有字段类型、分类/标签、预览媒体、SEO、生成时长/比例。Draft 先保持隐藏；展示视频必须注明是 Preview。
-2. 在 `server/templates/private.ts` 添加对应私有配置和 Prompt。首次 templateVersion=1，明确 generationMode、生产逻辑 modelId、可信默认 resolution；只有离线测试需要时才显式配置 development/test Model。
+1. 在 `shared/templates.ts` 添加模板的稳定 ID 和 slug、分类、标签、预览媒体、SEO、生成格式及报价。使用 Draft 状态准备尚未发布的模板。
+2. 在 `server/templates/private.ts` 添加对应的 Prompt、`inputFields` 和生成配置。首次 `templateVersion` 为 1，指定 `generationMode`、生产逻辑 `modelId` 和默认分辨率。需要离线测试时再配置 development/test Model。
 3. Prompt 只引用声明字段；为 Select 设置合法选项，按需要配置默认值/长度约束。不要把私有 Prompt 或 Provider ID 加到 Public Template。
 4. 运行 `createServerTemplateRegistry()` 和带模型上下文的 `validateTemplateRegistry()`；使用 Server availability 验证启用的 Route/Provider 能否接受默认参数。生产无正式模型时保留 unassigned，并期望 generation_unavailable。
 5. 添加解析/输入/版本边界测试，执行 test:template 和完整回归；更新模板版本说明。发布页面不会自动开放 Generate，发布也不代表 Preview 由当前模型生成。

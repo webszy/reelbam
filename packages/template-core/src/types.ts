@@ -6,7 +6,6 @@ import type { ProviderRegistry } from '../../video-core/src/providers/registry.t
 export type TemplateEnvironment = 'development' | 'test' | 'production'
 export type TemplateStatus = 'published' | 'draft' | 'archived'
 
-/** Structural contract: the application owns the actual public field data. */
 export interface TemplateInputField {
   readonly key: string
   readonly type: 'text' | 'textarea' | 'select'

@@ -4,9 +4,8 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { exhibitionFilms, getDemoFilm } from '../app/utils/exhibition-films.ts'
-import { validateTemplateFields } from './template-form.ts'
 import { isQualifiedVideoSample, templateStructuredData } from './template-seo.ts'
-import { DEMO_TEMPLATES, getPublishedTemplateBySlug, getTemplateBySlug, listFeaturedTemplates, listPublishedTemplates, singleGenerationOffer, type TemplateInputField } from './templates.ts'
+import { DEMO_TEMPLATES, getTemplateBySlug, listFeaturedTemplates, listPublishedTemplates, singleGenerationOffer } from './templates.ts'
 import { imageGeneratorInput, resolveTemplateView } from './template-view.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -58,6 +57,7 @@ test('Night Walk opens its own image generator with the catalog media, specifica
   assert.deepEqual(generator.singleGenerationPrice, { productKey: offer.productKey, amountMinor: offer.amount, currency: offer.currency })
   assert.deepEqual([generator.aspectRatio, generator.durationSeconds, generator.resolution], ['9:16', 6, '720p'])
   assert.ok(generator.supportedMimeTypes.includes('image/jpeg'))
+  assert.equal(Object.hasOwn(template, 'inputFields'), false)
   assert.doesNotMatch(JSON.stringify(night), /internal-template-prompt/)
   assert.deepEqual(night.page.relatedTemplates, [])
 })
@@ -72,18 +72,6 @@ test('concept image inputs preserve the selected artwork identity without a vide
     assert.equal('creditsCost' in input, false)
     assert.equal('singleGenerationPrice' in input, false)
   }
-})
-
-test('template fields validate text, length, and select options', () => {
-  const fields: TemplateInputField[] = [
-    ...getPublishedTemplateBySlug('night-walk')!.inputFields,
-    { key: 'mood', label: 'Mood', type: 'select', required: false, options: [{ value: 'quiet', label: 'Quiet' }] },
-  ]
-  assert.deepEqual(Object.keys(validateTemplateFields(fields, { character: '', action: '', mood: 'quiet', details: '' })), ['character', 'action'])
-  const long = { character: 'courier', action: 'walks', mood: 'quiet', details: 'x'.repeat(281) }
-  assert.match(validateTemplateFields(fields, long).details ?? '', /280/)
-  assert.ok(validateTemplateFields(fields, { character: 'courier', action: 'walks', mood: 'nope', details: '' }).mood)
-  assert.deepEqual(validateTemplateFields(fields, { character: ' courier ', action: 'walks', mood: '', details: '' }), {})
 })
 
 test('VideoObject is emitted only for measured preview files', () => {

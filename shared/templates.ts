@@ -2,23 +2,6 @@
 import { SINGLE_GENERATION_PRODUCTS, type SingleGenerationKey } from './billing-catalog.ts'
 
 export type TemplateStatus = 'draft' | 'published' | 'archived'
-export type TemplateFieldType = 'text' | 'textarea' | 'select'
-
-export interface TemplateFieldOption {
-  value: string
-  label: string
-}
-
-export interface TemplateInputField {
-  key: string
-  label: string
-  type: TemplateFieldType
-  placeholder?: string
-  required: boolean
-  defaultValue?: string
-  maxLength?: number
-  options?: readonly TemplateFieldOption[]
-}
 
 export interface TemplateGenerationOptions {
   aspectRatio: string
@@ -55,7 +38,6 @@ export interface PublicTemplate {
   previewDurationSeconds?: number
   /** Calendar date the preview file was added. Omit when unknown. */
   previewUploadDate?: string
-  inputFields: readonly TemplateInputField[]
   generationOptions: TemplateGenerationOptions
   pricing: TemplatePricing
   seoTitle: string
@@ -89,14 +71,6 @@ function demoPoster(asset: string) {
   }
 }
 
-function textFields(character: string, action: string, details: string): TemplateInputField[] {
-  return [
-    { key: 'character', label: 'Character', type: 'text', placeholder: character, required: true, maxLength: 80 },
-    { key: 'action', label: 'Action', type: 'text', placeholder: action, required: true, maxLength: 140 },
-    { key: 'details', label: 'Additional details', type: 'textarea', placeholder: details, required: false, maxLength: 280 },
-  ]
-}
-
 export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
   {
     id: 'tmpl_01_night_walk',
@@ -110,7 +84,6 @@ export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
     previewVideoUrl: '/assets/templates/night-walk/preview.mp4',
     previewDurationSeconds: DEMO_PREVIEW_DURATION_SECONDS,
     previewUploadDate: DEMO_PREVIEW_UPLOAD_DATE,
-    inputFields: textFields('A person in a dark coat', 'Walks slowly toward the neon', 'Rain on the pavement, no extra crowd'),
     generationOptions: VERTICAL_6S,
     seoTitle: 'Night Walk AI Video Template',
     seoDescription: 'Explore the Night Walk video template. Watch a six-second neon street scene and try a photo in the single-image generator.',
