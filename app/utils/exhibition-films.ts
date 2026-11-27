@@ -17,7 +17,7 @@ export interface PublishedFilm extends FilmDetails {
 
 export interface PlaceholderFilm extends FilmDetails {
   type: 'placeholder'
-  href: '/demo_templates'
+  href: `/demo_templates?template=${string}`
   artwork: 'aperture' | 'fold' | 'horizon' | 'beam' | 'phase' | 'reflection' | 'arch' | 'silk' | 'prism' | 'dunes'
   status: 'Coming soon' | 'In production' | 'Template soon'
 }
@@ -25,7 +25,7 @@ export interface PlaceholderFilm extends FilmDetails {
 export type ExhibitionFilm = PublishedFilm | PlaceholderFilm
 
 function placeholder(id: string, title: string, category: string, artwork: PlaceholderFilm['artwork']): PlaceholderFilm {
-  return { id, title, category, artwork, type: 'placeholder', status: 'Coming soon', href: '/demo_templates' }
+  return { id, title, category, artwork, type: 'placeholder', status: 'Coming soon', href: `/demo_templates?template=${encodeURIComponent(id)}` }
 }
 
 export const exhibitionFilms: readonly ExhibitionFilm[] = [
@@ -56,3 +56,9 @@ export const exhibitionFilms: readonly ExhibitionFilm[] = [
   placeholder('cut-glass', 'Cut Glass', 'Studio', 'prism'),
   placeholder('dune-lines', 'Dune Lines', 'Landscape', 'dunes'),
 ]
+
+export function getDemoFilm(id: unknown): PlaceholderFilm | undefined {
+  return exhibitionFilms.find((film): film is PlaceholderFilm =>
+    film.type === 'placeholder' && (id === undefined || film.id === id),
+  )
+}

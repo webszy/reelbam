@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { exhibitionFilms } from '../app/utils/exhibition-films.ts'
+import { exhibitionFilms, getDemoFilm } from '../app/utils/exhibition-films.ts'
 import { validateTemplateFields } from './template-form.ts'
 import { isQualifiedVideoSample, templateStructuredData } from './template-seo.ts'
 import { DEMO_TEMPLATES, getPublishedTemplateBySlug, getTemplateBySlug, listFeaturedTemplates, listPublishedTemplates, type TemplateInputField } from './templates.ts'
@@ -18,19 +18,30 @@ test('Night Walk is the only registered template and is both published and featu
   assert.equal(resolveTemplateView('missing-template'), undefined)
 })
 
-test('home links featured work to its template and all fifteen placeholders to the shared demo', () => {
+test('each home card links directly to its own published or demo generator', () => {
   assert.equal(new Set(exhibitionFilms.map(film => film.id)).size, exhibitionFilms.length)
   const published = exhibitionFilms.filter(film => film.type === 'published')
   assert.deepEqual(published.map(film => film.href), listFeaturedTemplates().map(template => `/templates/${template.slug}`))
   const placeholders = exhibitionFilms.filter(film => film.type === 'placeholder')
   assert.equal(placeholders.length, 15)
   for (const film of placeholders) {
-    assert.equal(film.href, '/demo_templates')
+    const url = new URL(film.href, 'https://reelbam.app')
+    assert.equal(url.pathname, '/demo_templates')
+    assert.equal(getDemoFilm(url.searchParams.get('template')), film)
     assert.equal('preview' in film, false)
     assert.equal(getTemplateBySlug(film.id), undefined)
     assert.equal(resolveTemplateView(film.id), undefined)
   }
   assert.equal(resolveTemplateView('demo_templates'), undefined)
+})
+
+test('the original demo URL opens the first concept and invalid selections have no generator', () => {
+  const first = exhibitionFilms.find(film => film.type === 'placeholder')
+  assert.ok(first)
+  assert.equal(getDemoFilm(undefined), first)
+  for (const id of ['night-walk', 'missing', '', null, [first.id]]) {
+    assert.equal(getDemoFilm(id), undefined)
+  }
 })
 
 test('Night Walk keeps its own form and has no placeholder recommendations or private prompt', () => {

@@ -1,47 +1,50 @@
 <script setup lang="ts">
-import { getPublishedTemplateBySlug } from '~~/shared/templates'
+import { getDemoFilm } from '~/utils/exhibition-films'
+import type { TemplateInputField } from '~~/shared/templates'
 
-const sample = getPublishedTemplateBySlug('night-walk')
-useSeoMeta({ title: 'Template demo', description: 'Explore a video template from the ReelBam gallery.', robots: 'noindex' })
+definePageMeta({ key: route => route.fullPath.replace(/#.*$/, '') })
+
+const film = getDemoFilm(useRoute().query.template)
+if (!film) throw createError({ statusCode: 404, statusMessage: 'Demo not found', fatal: true })
+
+const fields: TemplateInputField[] = [
+  { key: 'subject', label: 'Subject', type: 'text', placeholder: 'Who or what is in the frame?', required: true, maxLength: 80 },
+  { key: 'action', label: 'Action', type: 'text', placeholder: 'Describe one movement', required: true, maxLength: 140 },
+  { key: 'details', label: 'Additional details', type: 'textarea', placeholder: 'Lighting, texture, or camera direction', required: false, maxLength: 280 },
+]
+
+useSeoMeta({
+  title: `${film.title} generator demo`,
+  description: `Explore the ${film.title} concept and try its video generator form.`,
+  robots: 'noindex',
+})
 </script>
 
 <template>
-  <article class="demo-page" aria-labelledby="demo-title">
-    <header class="demo-header">
-      <div>
-        <h1 id="demo-title">Template demo</h1>
-        <p>
-          This piece is a concept from the home gallery.
-          <template v-if="sample">Preview {{ sample.title }} to explore a published template.</template>
-        </p>
+  <article class="tpl tpl-hero" aria-labelledby="demo-title">
+    <div class="tpl-wrap tpl-hero-grid">
+      <div id="create" class="tpl-hero-copy">
+        <nav class="tpl-crumbs" aria-label="Breadcrumb">
+          <ol>
+            <li><NuxtLink to="/">Home</NuxtLink></li>
+            <li aria-current="page">{{ film.title }}</li>
+          </ol>
+        </nav>
+        <h1 id="demo-title">{{ film.title }} AI Video</h1>
+        <p class="tpl-lede">Try the demo form. Video generation for this concept is coming soon.</p>
+        <TemplatePromptForm :fields="fields">
+          <button class="tpl-btn" type="submit" aria-describedby="demo-availability">Check demo fields</button>
+          <p id="demo-availability" class="tpl-availability">Your demo inputs stay in this browser.</p>
+        </TemplatePromptForm>
       </div>
-      <NuxtLink class="browse-link" to="/templates">Browse templates <TemplateMark name="arrow" /></NuxtLink>
-    </header>
-    <TemplateGallery v-if="sample" :templates="[sample]" solo />
+      <div class="tpl-hero-side">
+        <div class="tpl-samples is-single">
+          <figure class="tpl-video">
+            <div class="tpl-video-frame"><HomeFilmPlaceholder :film="film" /></div>
+            <figcaption>{{ film.category }} · Concept artwork</figcaption>
+          </figure>
+        </div>
+      </div>
+    </div>
   </article>
 </template>
-
-<style scoped>
-.demo-page { --gallery-gap: clamp(16px, 2vw, 24px); }
-.demo-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: space-between;
-  gap: 8px 24px;
-  margin-bottom: clamp(24px, 4vw, 54px);
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--line);
-}
-.demo-header p { max-width: 52ch; }
-.browse-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  color: var(--paper);
-  font-weight: 500;
-}
-.browse-link:hover { text-decoration: underline; text-underline-offset: 4px; }
-.browse-link svg { width: 16px; height: 16px; }
-</style>
