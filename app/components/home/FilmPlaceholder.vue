@@ -39,4 +39,17 @@ defineProps<{ film: PlaceholderFilm }>()
   --composition: radial-gradient(ellipse 45% 7% at 38% 59%, #777, transparent),
     repeating-radial-gradient(ellipse 90% 14% at 38% 54%, #353535 0 14%, #4c4c4c 19%, #272727 24%);
 }
+.arch {
+  --composition: radial-gradient(ellipse at 52% 100%, #222 0 39%, #666 40%, #414141 48%, #777 49%, #303030 58%, #202020 59%);
+}
+.silk {
+  --composition: repeating-radial-gradient(ellipse at -30% 130%, #282828 4%, #484848 12%, #777 16%, #383838 20%, #282828 24%);
+}
+.prism {
+  --composition: conic-gradient(from 38deg at 38% 61%, #565656, #2a2a2a 83deg, #737373 84deg, #454545 166deg, #232323 167deg, #414141 270deg, #767676 271deg, #565656);
+}
+.dunes {
+  --composition: radial-gradient(ellipse 95% 72% at 90% 120%, #333 70%, transparent 72%),
+    radial-gradient(ellipse 95% 70% at 0% 107%, #555 77%, #757575 80%, transparent 82%), linear-gradient(155deg, #252525, #484848);
+}
 </style>

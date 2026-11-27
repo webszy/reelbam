@@ -15,6 +15,10 @@ const positions = [
   { name: 'inner-west', offset: 9, drift: -0.8 },
   { name: 'south', offset: 5, drift: 0.5 },
   { name: 'inner-south', offset: 6, drift: -0.6 },
+  { name: 'upper-west', offset: 12, drift: 0.5 },
+  { name: 'outer-west', offset: 13, drift: -0.6 },
+  { name: 'inner-east', offset: 14, drift: 0.7 },
+  { name: 'lower-east', offset: 15, drift: -0.5 },
 ] as const
 
 export function useFilmWall(films: readonly ExhibitionFilm[], selected: Ref<number>, inspect: (film: number) => void, leave: () => void) {

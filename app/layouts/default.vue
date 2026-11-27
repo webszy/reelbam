@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const route = useRoute()
 const templateStage = computed(() => /^\/templates\/[^/]+\/?$/.test(route.path))
-const logoBackground = computed(() => /^\/templates(?:\/|$)/.test(route.path) ? 'dark' : 'light')
+const logoBackground = computed(() => /^\/(?:templates|demo_templates)(?:\/|$)/.test(route.path) ? 'dark' : 'light')
 </script>
 <template>
   <div class="site-shell" :class="{ 'site-shell--template': templateStage }">

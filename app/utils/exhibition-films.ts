@@ -1,4 +1,4 @@
-import { getTemplateBySlug, isPublishedTemplate } from '~~/shared/templates'
+import { listFeaturedTemplates } from '~~/shared/templates'
 
 interface FilmDetails {
   id: string
@@ -12,46 +12,47 @@ export interface PublishedFilm extends FilmDetails {
   still?: string
   preview: string
   duration?: number
-  templateHref: string
+  href: `/templates/${string}`
 }
 
 export interface PlaceholderFilm extends FilmDetails {
   type: 'placeholder'
-  artwork: 'aperture' | 'fold' | 'horizon' | 'beam' | 'phase' | 'reflection'
+  href: '/demo_templates'
+  artwork: 'aperture' | 'fold' | 'horizon' | 'beam' | 'phase' | 'reflection' | 'arch' | 'silk' | 'prism' | 'dunes'
   status: 'Coming soon' | 'In production' | 'Template soon'
 }
 
 export type ExhibitionFilm = PublishedFilm | PlaceholderFilm
 
-function catalogFilm(slug: string, artwork: PlaceholderFilm['artwork']): ExhibitionFilm {
-  const template = getTemplateBySlug(slug)
-  if (!template) throw new Error(`Unknown exhibition template: ${slug}`)
-  const details = { id: template.slug, title: template.title, category: template.category }
-  if (!isPublishedTemplate(template) || !template.featured) {
-    return { ...details, type: 'placeholder', artwork, status: 'Coming soon' }
-  }
-  return {
-    ...details,
-    type: 'published',
-    cover: `/exhibition/${slug}.webp`,
-    still: `/exhibition/${slug}-still.webp`,
-    preview: template.previewVideoUrl,
-    duration: template.previewDurationSeconds,
-    templateHref: `/templates/${slug}`,
-  }
+function placeholder(id: string, title: string, category: string, artwork: PlaceholderFilm['artwork']): PlaceholderFilm {
+  return { id, title, category, artwork, type: 'placeholder', status: 'Coming soon', href: '/demo_templates' }
 }
 
 export const exhibitionFilms: readonly ExhibitionFilm[] = [
-  catalogFilm('night-walk', 'beam'),
-  catalogFilm('soft-portrait', 'aperture'),
-  { type: 'placeholder', id: 'silver-fold', title: 'Silver Fold', category: 'Material', artwork: 'fold', status: 'Coming soon' },
-  catalogFilm('steam-kitchen', 'reflection'),
-  { type: 'placeholder', id: 'afterimage', title: 'Afterimage', category: 'Abstract', artwork: 'aperture', status: 'Coming soon' },
-  catalogFilm('product-orbit', 'phase'),
-  { type: 'placeholder', id: 'low-tide', title: 'Low Tide', category: 'Landscape', artwork: 'horizon', status: 'Coming soon' },
-  catalogFilm('desk-ritual', 'fold'),
-  { type: 'placeholder', id: 'light-study', title: 'Light Study', category: 'Studio', artwork: 'beam', status: 'Coming soon' },
-  { type: 'placeholder', id: 'moon-phase', title: 'Moon Phase', category: 'Celestial', artwork: 'phase', status: 'Coming soon' },
-  { type: 'placeholder', id: 'still-water', title: 'Still Water', category: 'Nature', artwork: 'reflection', status: 'Coming soon' },
-  catalogFilm('coastal-haze', 'horizon'),
-] as const satisfies readonly ExhibitionFilm[] & { length: 12 }
+  ...listFeaturedTemplates().map((template): PublishedFilm => ({
+    type: 'published',
+    id: template.slug,
+    title: template.title,
+    category: template.category,
+    cover: `/exhibition/${template.slug}.webp`,
+    still: `/exhibition/${template.slug}-still.webp`,
+    preview: template.previewVideoUrl,
+    duration: template.previewDurationSeconds,
+    href: `/templates/${template.slug}`,
+  })),
+  placeholder('soft-portrait', 'Soft Portrait', 'Portrait', 'aperture'),
+  placeholder('silver-fold', 'Silver Fold', 'Material', 'fold'),
+  placeholder('steam-kitchen', 'Steam Kitchen', 'Food', 'reflection'),
+  placeholder('afterimage', 'Afterimage', 'Abstract', 'aperture'),
+  placeholder('product-orbit', 'Product Orbit', 'Commerce', 'phase'),
+  placeholder('low-tide', 'Low Tide', 'Landscape', 'horizon'),
+  placeholder('desk-ritual', 'Desk Ritual', 'Lifestyle', 'fold'),
+  placeholder('light-study', 'Light Study', 'Studio', 'beam'),
+  placeholder('moon-phase', 'Moon Phase', 'Celestial', 'phase'),
+  placeholder('still-water', 'Still Water', 'Nature', 'reflection'),
+  placeholder('coastal-haze', 'Coastal Haze', 'Travel', 'horizon'),
+  placeholder('stone-arch', 'Stone Arch', 'Architecture', 'arch'),
+  placeholder('silk-drift', 'Silk Drift', 'Textile', 'silk'),
+  placeholder('cut-glass', 'Cut Glass', 'Studio', 'prism'),
+  placeholder('dune-lines', 'Dune Lines', 'Landscape', 'dunes'),
+]

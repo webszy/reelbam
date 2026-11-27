@@ -39,10 +39,6 @@ function step(by: number) {
   const work = film.value!
   notice.value = `${work.title}${work.type === 'placeholder' ? `, ${work.status}` : ''}, ${selected.value + 1} of ${props.films.length}`
 }
-function focusFromWall(index: number) {
-  recenter(index)
-  select(index, 'manual')
-}
 function togglePreview() {
   if (film.value?.type !== 'published') return
   notice.value = ''
@@ -94,21 +90,20 @@ function guardSwipeClick(event: MouseEvent) {
     >
       <div ref="plane" class="film-wall" aria-hidden="true">
         <div v-for="tile in tiles" :key="tile.name" class="wall-tile" :class="`wall-${tile.name}`">
-          <HomeFilmAction v-if="tile.show" class="wall-work" :to="tile.work.type === 'published' ? tile.work.templateHref : undefined" tabindex="-1" @select="focusFromWall(tile.index)">
+          <NuxtLink v-if="tile.show" class="wall-work" :to="tile.work.href" no-prefetch draggable="false" tabindex="-1">
             <img v-if="tile.work.type === 'published'" :src="tile.work.still ?? tile.work.cover" alt="" decoding="async" draggable="false" width="320" height="566">
             <template v-else>
               <HomeFilmPlaceholder :film="tile.work" />
               <span class="wall-status">{{ tile.work.status }}</span>
             </template>
             <span class="wall-label">{{ tile.work.title }}</span>
-          </HomeFilmAction>
+          </NuxtLink>
         </div>
       </div>
       <div ref="focus" class="film-focus">
-        <HomeFilmAction
-          id="selected-film" class="featured-film" :to="film.type === 'published' ? film.templateHref : undefined"
-          :passive="film.type === 'placeholder'"
-          :aria-label="film.type === 'published' ? `Create using the template for ${film.title}` : `${film.title}, ${film.category}, ${film.status}`"
+        <NuxtLink
+          id="selected-film" class="featured-film" :to="film.href" no-prefetch draggable="false"
+          :aria-label="film.type === 'published' ? `Create using the template for ${film.title}` : `View ${film.title} demo, ${film.status}`"
         >
           <template v-if="film.type === 'published'">
             <HomeFilmPreview :film="film" :play="play" @unavailable="unavailable" />
@@ -121,9 +116,9 @@ function guardSwipeClick(event: MouseEvent) {
           <span class="film-caption">
             <span class="film-category">{{ film.category }}</span>
             <span class="film-title">{{ film.title }}</span>
-            <span v-if="film.type === 'published'" class="film-open exhibit-arrow" aria-hidden="true" />
+            <span class="film-open exhibit-arrow" aria-hidden="true" />
           </span>
-        </HomeFilmAction>
+        </NuxtLink>
       </div>
     </div>
     <div class="exhibit-intro">
@@ -136,7 +131,7 @@ function guardSwipeClick(event: MouseEvent) {
       <p class="explore-hint">
         <span class="hint-cross" aria-hidden="true">✣</span>
         <span v-if="films.length > 1 && !paused" class="mouse-hint">Move to explore</span>
-        <span v-if="film.type === 'published'" class="click-hint">Click to create</span>
+        <span class="click-hint">{{ film.type === 'published' ? 'Click to create' : 'View demo' }}</span>
         <span v-if="films.length > 1" class="touch-hint">Swipe to explore</span>
       </p>
       <div class="transport">
@@ -185,6 +180,10 @@ function guardSwipeClick(event: MouseEvent) {
 .wall-inner-west { --tilt: -.8deg; left: 29%; top: 55%; width: min(13vw, 17svh); aspect-ratio: 1.2; }
 .wall-south { --tilt: .8deg; left: 42%; top: 81%; width: min(13vw, 18svh); aspect-ratio: 1.7; }
 .wall-inner-south { --tilt: -1.4deg; left: 61%; top: 78%; width: min(10vw, 14svh); aspect-ratio: 1.3; }
+.wall-upper-west { --tilt: -.7deg; left: 36%; top: 36%; width: min(7.5vw, 11svh); aspect-ratio: .88; }
+.wall-outer-west { --tilt: 1deg; left: 18%; top: 55%; width: min(7vw, 12svh); aspect-ratio: 1.65; }
+.wall-inner-east { --tilt: 1.1deg; left: 68%; top: 43%; width: min(10vw, 15svh); aspect-ratio: 1.22; }
+.wall-lower-east { --tilt: -.8deg; left: 71%; top: 83%; width: min(7vw, 10svh); aspect-ratio: 1.85; }
 .wall-work { position: relative; display: block; width: 100%; height: 100%; padding: 0; text-align: left; pointer-events: auto; }
 .wall-status { position: absolute; bottom: 6px; left: 7px; color: #eeece5; font: 500 9px/1.2 var(--sans); letter-spacing: .025em; text-shadow: 0 1px 3px #111; }
 .wall-work img { display: block; width: 100%; height: 100%; border-radius: 2px; object-fit: cover; }

@@ -17,12 +17,6 @@ export interface PrivateTemplateConfig {
 
 const PRIVATE_TEMPLATES: Readonly<Record<string, PrivateTemplateConfig>> = {
   'night-walk': prompt('tmpl_01_night_walk', 'night-walk', 'Quiet neon street, wet pavement, slow walk. Subject: {{character}}. Action: {{action}}. Detail: {{details}}.'),
-  'product-orbit': prompt('tmpl_02_product_orbit', 'product-orbit', 'Dark studio turnaround of one object. Subject: {{character}}. Action: {{action}}. Detail: {{details}}.'),
-  'steam-kitchen': prompt('tmpl_03_steam_kitchen', 'steam-kitchen', 'Close-up cooking, steam, warm counter light. Subject: {{character}}. Action: {{action}}. Detail: {{details}}.'),
-  'soft-portrait': prompt('tmpl_04_soft_portrait', 'soft-portrait', 'Window-lit portrait, gentle push-in. Subject: {{character}}. Action: {{action}}. Detail: {{details}}.'),
-  'desk-ritual': prompt('tmpl_05_desk_ritual', 'desk-ritual', 'Top-down morning desk, coffee and paper. Subject: {{character}}. Action: {{action}}. Detail: {{details}}.'),
-  'coastal-haze': prompt('tmpl_06_coastal_haze', 'coastal-haze', 'Golden-hour coast, drifting haze, wide hold. Subject: {{character}}. Action: {{action}}. Detail: {{details}}.'),
-  'neon-night': prompt('tmpl_07_neon_night', 'neon-night', 'Vertical night street, wet asphalt, colored signs, slow pace. Subject: {{character}}. Action: {{action}}. Mood: {{mood}}. Detail: {{details}}.'),
 }
 
 function prompt(templateId: string, slug: string, body: string): PrivateTemplateConfig {

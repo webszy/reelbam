@@ -6,31 +6,31 @@ import { fileURLToPath } from 'node:url'
 import { exhibitionFilms } from '../app/utils/exhibition-films.ts'
 import { validateTemplateFields } from './template-form.ts'
 import { isQualifiedVideoSample, templateStructuredData } from './template-seo.ts'
-import { DEMO_TEMPLATES, getPublishedTemplateBySlug, getTemplateBySlug, listFeaturedTemplates, listPublishedTemplates } from './templates.ts'
+import { DEMO_TEMPLATES, getPublishedTemplateBySlug, getTemplateBySlug, listFeaturedTemplates, listPublishedTemplates, type TemplateInputField } from './templates.ts'
 import { resolveTemplateView } from './template-view.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-test('only Night Walk is published and featured, and placeholders have no detail page', () => {
-  assert.deepEqual(listPublishedTemplates().map(template => template.slug), ['night-walk'])
+test('Night Walk is the only registered template and is both published and featured', () => {
+  assert.deepEqual(DEMO_TEMPLATES.map(template => template.slug), ['night-walk'])
+  assert.deepEqual(listPublishedTemplates(), DEMO_TEMPLATES)
   assert.deepEqual(listFeaturedTemplates(), listPublishedTemplates())
-  for (const template of DEMO_TEMPLATES.filter(item => item.slug !== 'night-walk')) {
-    assert.equal(template.status, 'draft')
-    assert.equal(template.featured, false)
-    assert.equal(getPublishedTemplateBySlug(template.slug), undefined)
-    assert.equal(resolveTemplateView(template.slug), undefined)
-  }
   assert.equal(resolveTemplateView('missing-template'), undefined)
 })
 
-test('homepage exhibition slots only link to live featured templates', () => {
+test('home links featured work to its template and all fifteen placeholders to the shared demo', () => {
   assert.equal(new Set(exhibitionFilms.map(film => film.id)).size, exhibitionFilms.length)
-  const linked = exhibitionFilms.filter(film => film.type === 'published')
-  assert.deepEqual(linked.map(film => film.templateHref), listFeaturedTemplates().map(template => `/templates/${template.slug}`))
-  for (const film of exhibitionFilms.filter(item => item.type === 'placeholder')) {
-    assert.equal('templateHref' in film, false)
+  const published = exhibitionFilms.filter(film => film.type === 'published')
+  assert.deepEqual(published.map(film => film.href), listFeaturedTemplates().map(template => `/templates/${template.slug}`))
+  const placeholders = exhibitionFilms.filter(film => film.type === 'placeholder')
+  assert.equal(placeholders.length, 15)
+  for (const film of placeholders) {
+    assert.equal(film.href, '/demo_templates')
     assert.equal('preview' in film, false)
+    assert.equal(getTemplateBySlug(film.id), undefined)
+    assert.equal(resolveTemplateView(film.id), undefined)
   }
+  assert.equal(resolveTemplateView('demo_templates'), undefined)
 })
 
 test('Night Walk keeps its own form and has no placeholder recommendations or private prompt', () => {
@@ -44,7 +44,10 @@ test('Night Walk keeps its own form and has no placeholder recommendations or pr
 })
 
 test('template fields validate text, length, and select options', () => {
-  const fields = getTemplateBySlug('neon-night')!.inputFields
+  const fields: TemplateInputField[] = [
+    ...getPublishedTemplateBySlug('night-walk')!.inputFields,
+    { key: 'mood', label: 'Mood', type: 'select', required: false, options: [{ value: 'quiet', label: 'Quiet' }] },
+  ]
   assert.deepEqual(Object.keys(validateTemplateFields(fields, { character: '', action: '', mood: 'quiet', details: '' })), ['character', 'action'])
   const long = { character: 'courier', action: 'walks', mood: 'quiet', details: 'x'.repeat(281) }
   assert.match(validateTemplateFields(fields, long).details ?? '', /280/)

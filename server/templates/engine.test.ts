@@ -14,7 +14,7 @@ import { insertGrant, insertGrantTransaction, insertUser, openLedgerDatabase } f
 import { DEMO_TEMPLATES, listPublishedTemplates } from '../../shared/templates.ts'
 import { localMockRegistries } from '../../workers/video-worker/src/catalog.ts'
 import { errorCode } from '../../packages/template-core/test/fixtures.ts'
-import { createServerTemplateRegistry, getServerTemplateGenerationAvailability, resolvePublicTemplateGeneration } from './engine.ts'
+import { createServerTemplateRegistry, getServerTemplateGenerationAvailability, resolvePublicTemplateGeneration, type ServerTemplateCatalog } from './engine.ts'
 import { getPrivateTemplateConfig, listPrivateTemplateConfigs, renderPrivatePrompt } from './private.ts'
 import { prepareTextToVideo } from './text-to-video.ts'
 
@@ -28,7 +28,7 @@ const userInputs = { character: 'A courier', action: 'Walking through the rain' 
 test('adapter preserves catalog publication status and original private prompts', () => {
   const registry = createServerTemplateRegistry()
   const definitions = registry.listDefinitions()
-  assert.deepEqual(definitions.filter(item => item.status === 'published').map(item => item.slug), ['night-walk'])
+  assert.deepEqual(definitions.map(item => item.slug), ['night-walk'])
   assert.equal(definitions.length, listPrivateTemplateConfigs().length)
   validateTemplateRegistry(definitions, context())
   for (const definition of definitions) {
@@ -58,15 +58,16 @@ for (const template of listPublishedTemplates()) {
 }
 
 test('draft, archived and unknown public identities are rejected', () => {
-  for (const draft of DEMO_TEMPLATES.filter(item => item.status === 'draft')) {
-    for (const identity of [{ slug: draft.slug }, { templateId: draft.id }]) {
-      assert.throws(() => resolvePublicTemplateGeneration({ ...context(), ...identity, userInputs }), errorCode('template_not_published'))
-      assert.deepEqual(getServerTemplateGenerationAvailability({ ...context(), ...identity }), { generatable: false, reason: 'template_not_published' })
+  const [template] = listPublishedTemplates()
+  assert.ok(template)
+  for (const status of ['draft', 'archived'] as const) {
+    const catalog: ServerTemplateCatalog = { publicTemplates: [{ ...template, status }] }
+    for (const identity of [{ slug: template.slug }, { templateId: template.id }]) {
+      assert.throws(() => resolvePublicTemplateGeneration({ ...context(), ...identity, userInputs }, catalog), errorCode('template_not_published'))
+      assert.deepEqual(getServerTemplateGenerationAvailability({ ...context(), ...identity }, catalog), { generatable: false, reason: 'template_not_published' })
     }
   }
   assert.throws(() => resolvePublicTemplateGeneration({ ...context(), slug: 'missing', userInputs }), errorCode('template_not_found'))
-  const publicTemplates = DEMO_TEMPLATES.map(template => template.slug === 'neon-night' ? { ...template, status: 'archived' as const } : template)
-  assert.throws(() => resolvePublicTemplateGeneration({ ...context(), slug: 'neon-night', userInputs }, { publicTemplates }), errorCode('template_not_published'))
 })
 
 test('adapter rejects duplicate public IDs and slugs, including unpublished entries', () => {
