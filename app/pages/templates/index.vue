@@ -54,10 +54,8 @@ useHead({ link: [{ rel: 'canonical', href: canonical }] })
 </template>
 
 <style>
-.site-shell:has(.template-library) .container {
-  width: min(1440px, calc(100% - clamp(32px, 7vw, 112px)));
-}
 main.container:has(> .template-library) {
+  width: min(1440px, calc(100% - clamp(32px, 7vw, 112px)));
   padding-block: clamp(32px, 3.8vw, 64px) clamp(56px, 6vw, 96px);
 }
 </style>

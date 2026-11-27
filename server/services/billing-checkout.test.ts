@@ -66,9 +66,9 @@ describe('parseIdempotencyKey', () => {
 describe('parseCheckoutPriceCode', () => {
   it('accepts the three enabled one-time credit packs', () => {
     const priceCodes = [
-      'credit_pack_5_usd',
-      'credit_pack_10_usd',
-      'credit_pack_30_usd',
+      'credit_pack_50_usd',
+      'credit_pack_100_usd',
+      'credit_pack_300_usd',
     ]
 
     for (const priceCode of priceCodes) {
@@ -83,7 +83,7 @@ describe('parseCheckoutPriceCode', () => {
     assert.throws(() => parseCheckoutPriceCode({ priceCode: 'plus_monthly_usd' }))
     assert.throws(() => parseCheckoutPriceCode({ priceCode: 'plus_yearly_usd' }))
     assert.throws(() => parseCheckoutPriceCode({ priceCode: 'credit_pack_20_usd' }))
-    assert.throws(() => parseCheckoutPriceCode({ priceCode: 'credit_pack_50_usd' }))
+    assert.throws(() => parseCheckoutPriceCode({ priceCode: 'credit_pack_500_usd' }))
     assert.throws(() => parseCheckoutPriceCode({ priceCode: 'unknown' }))
     assert.throws(() => parseCheckoutPriceCode({}))
     assert.throws(() => parseCheckoutPriceCode(null))
@@ -156,8 +156,8 @@ describe('resolveExistingCheckoutOrder', () => {
       currency: 'USD',
       providerPaidAmount: null,
       refundVersion: 0,
-      productNameSnapshot: '5 Credits',
-      priceCodeSnapshot: 'credit_pack_5_usd',
+      productNameSnapshot: 'Starter (50 Credits)',
+      priceCodeSnapshot: 'credit_pack_50_usd',
       entitlementSnapshot: [],
       provider: 'creem',
       providerCheckoutId: null,
@@ -181,7 +181,7 @@ describe('resolveExistingCheckoutOrder', () => {
         providerCheckoutUrl: 'https://checkout.creem.io/ch_1',
         providerCheckoutId: 'ch_1',
       }),
-      'credit_pack_5_usd',
+      'credit_pack_50_usd',
     )
     assert.equal(result.checkoutUrl, 'https://checkout.creem.io/ch_1')
   })
@@ -189,8 +189,8 @@ describe('resolveExistingCheckoutOrder', () => {
   it('returns IDEMPOTENCY_KEY_REUSED for a different price code', () => {
     assertCheckoutError(
       () => resolveExistingCheckoutOrder(
-        baseOrder({ priceCodeSnapshot: 'credit_pack_10_usd' }),
-        'credit_pack_5_usd',
+        baseOrder({ priceCodeSnapshot: 'credit_pack_100_usd' }),
+        'credit_pack_50_usd',
       ),
       'IDEMPOTENCY_KEY_REUSED',
     )
@@ -200,7 +200,7 @@ describe('resolveExistingCheckoutOrder', () => {
     assertCheckoutError(
       () => resolveExistingCheckoutOrder(
         baseOrder({ status: 'failed' }),
-        'credit_pack_5_usd',
+        'credit_pack_50_usd',
       ),
       'CHECKOUT_FAILED',
     )
@@ -210,7 +210,7 @@ describe('resolveExistingCheckoutOrder', () => {
     assertCheckoutError(
       () => resolveExistingCheckoutOrder(
         baseOrder({ failureCode: 'CHECKOUT_CREATION_UNKNOWN' }),
-        'credit_pack_5_usd',
+        'credit_pack_50_usd',
       ),
       'CHECKOUT_CREATION_UNKNOWN',
     )
@@ -220,7 +220,7 @@ describe('resolveExistingCheckoutOrder', () => {
     assertCheckoutError(
       () => resolveExistingCheckoutOrder(
         baseOrder({ status: 'pending', failureCode: null }),
-        'credit_pack_5_usd',
+        'credit_pack_50_usd',
       ),
       'CHECKOUT_IN_PROGRESS',
     )

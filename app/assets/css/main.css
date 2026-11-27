@@ -22,6 +22,7 @@ main.container { padding-block: 56px; min-height: 65vh; }
 .landing-links { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; pointer-events: none; }
 .landing-links a, .landing-auth { pointer-events: auto; text-decoration: none; color: #3f3a34; font-size: 14px; }
 .landing-links a.router-link-exact-active { color: #0c0a08; }
+html:has(.template-library, .pricing-page) { scrollbar-gutter: stable; }
 .site-shell:has(.template-library) {
   min-height: 100svh;
   display: flex;
@@ -29,17 +30,25 @@ main.container { padding-block: 56px; min-height: 65vh; }
   background: radial-gradient(ellipse 90% 28rem at 48% 0, var(--surface), transparent), var(--screen);
   color: var(--paper);
   color-scheme: dark;
-  font-family: var(--sans);
   -webkit-font-smoothing: antialiased;
 
-  & > main { flex: 1; }
-  .site-header { background: color-mix(in srgb, var(--screen) 94%, transparent); border-color: var(--line); }
-  .site-footer { background: var(--surface); border-color: var(--line); color: var(--muted); }
-  .nav a { color: var(--subtle); font-size: 14px; font-weight: 500; }
+  & > main { flex: 1; font-family: var(--sans); }
+  .library-empty p { color: var(--subtle); }
+}
+.site-header--dark {
+  background: var(--screen);
+  border-color: var(--line);
+  color: var(--paper);
+  color-scheme: dark;
+  -webkit-font-smoothing: antialiased;
+
+  .nav button:not(.cl-userButtonTrigger) { background: transparent; color: var(--subtle); }
+  .nav button:hover { color: var(--paper); }
+}
+.site-footer--dark { background: var(--surface); border-color: var(--line); color: var(--muted); }
+.site-header--dark, .site-footer--dark, .site-shell:has(.template-library) {
+  .nav a { color: var(--subtle); }
   .nav a:hover, .nav a.router-link-active { color: var(--paper); }
   .nav a.router-link-active { text-decoration: underline; text-decoration-color: var(--ember); text-underline-offset: 6px; }
-  .site-header .nav button:not(.cl-userButtonTrigger) { background: transparent; padding-inline: 0; color: var(--subtle); }
-  .site-header .nav button:hover { color: var(--paper); }
-  .library-empty p { color: var(--subtle); }
   :focus-visible { outline-color: var(--focus-ring); }
 }

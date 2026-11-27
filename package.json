@@ -27,6 +27,7 @@
     "db:studio": "drizzle-kit studio",
     "test:unit": "node --experimental-transform-types --import ./scripts/alias-register.mjs --test app/utils/safe-return-to.test.ts server/api/webhooks/creem.test.ts server/services/billing-checkout.test.ts server/utils/zBilling/domain/account-summary.test.ts server/utils/zBilling/domain/billing-history.test.ts server/utils/zBilling/domain/refund.test.ts server/utils/zBilling/test/create-checkout.test.ts server/utils/zBilling/test/creem.test.ts server/utils/zBilling/test/handle-webhook.test.ts server/services/user-profile.test.ts shared/template-catalog.test.ts server/templates/text-to-video.test.ts",
     "deploy": "node --env-file-if-exists=.env scripts/check-deployment.mjs && pnpm build && wrangler deploy",
+    "deploy:preview": "pnpm build && wrangler deploy --config wrangler.preview.jsonc",
     "deploy:check": "pnpm build && wrangler deploy --dry-run",
     "db:deploy-local": "wrangler d1 migrations apply DB --local",
     "db:deploy": "wrangler d1 migrations apply DB --remote",

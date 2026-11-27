@@ -1,7 +1,13 @@
 -- Copy to a local SQL file and replace each ID with your own Creem product.
 -- Keep TEST and LIVE product mappings in separate databases/environments.
 -- Product prices must match shared/billing-catalog.ts (minor units, USD).
-UPDATE billing_prices SET provider_product_id = 'YOUR_CREEM_PRODUCT_5', active = 1 WHERE code = 'credit_pack_5_usd';
-UPDATE billing_prices SET provider_product_id = 'YOUR_CREEM_PRODUCT_10', active = 1 WHERE code = 'credit_pack_10_usd';
-UPDATE billing_prices SET provider_product_id = 'YOUR_CREEM_PRODUCT_30', active = 1 WHERE code = 'credit_pack_30_usd';
-UPDATE billing_products SET active = 1 WHERE code IN ('credit_pack_5', 'credit_pack_10', 'credit_pack_30');
+-- V1 packs: Starter 50 / $4.99, Creator 100 / $8.99, Studio 300 / $19.99.
+UPDATE billing_prices SET provider_product_id = 'YOUR_CREEM_PRODUCT_STARTER_50', active = 1 WHERE code = 'credit_pack_50_usd';
+UPDATE billing_prices SET provider_product_id = 'YOUR_CREEM_PRODUCT_CREATOR_100', active = 1 WHERE code = 'credit_pack_100_usd';
+UPDATE billing_prices SET provider_product_id = 'YOUR_CREEM_PRODUCT_STUDIO_300', active = 1 WHERE code = 'credit_pack_300_usd';
+UPDATE billing_products SET active = 1 WHERE code IN ('credit_pack_50', 'credit_pack_100', 'credit_pack_300');
+
+-- Retire the pre-V1 5 / 10 / 30 credit rows if an older seed created them.
+-- Historical orders keep their own frozen snapshots; this only stops new sales.
+UPDATE billing_prices SET active = 0 WHERE code IN ('credit_pack_5_usd', 'credit_pack_10_usd', 'credit_pack_30_usd');
+UPDATE billing_products SET active = 0 WHERE code IN ('credit_pack_5', 'credit_pack_10', 'credit_pack_30');

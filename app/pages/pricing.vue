@@ -47,6 +47,8 @@ useSeoMeta({
 
       <BillingPlans />
       <p class="pricing-note">No subscription required. Create at your own pace.</p>
+      <BillingBenefits />
+      <BillingFaq />
     </div>
   </div>
 </template>
@@ -90,12 +92,13 @@ useSeoMeta({
   content: '';
   position: absolute;
   z-index: -1;
-  inset: -4%;
+  inset: -60px -4% auto;
+  height: clamp(760px, 92vh, 1100px);
   pointer-events: none;
   background:
-    radial-gradient(ellipse 38% 38% at 60% 32%, #803b2c28, transparent),
-    radial-gradient(ellipse 45% 52% at 89% 29%, #4d395f29, transparent),
-    radial-gradient(ellipse 35% 34% at 14% 74%, #64322719, transparent);
+    radial-gradient(ellipse 38% 38% at 60% 32%, #a0472f4a, transparent),
+    radial-gradient(ellipse 45% 52% at 89% 29%, #6a4d8a45, transparent),
+    radial-gradient(ellipse 35% 34% at 14% 74%, #7a3b2c2e, transparent);
 }
 .pricing-content { padding-block: clamp(14px, 2.5vh, 36px) clamp(24px, 4vh, 48px); }
 .pricing-hero {
@@ -146,9 +149,21 @@ useSeoMeta({
   position: absolute;
   inset: 0 auto 0 -52%;
   width: 50%;
-  background: linear-gradient(112deg, transparent 18%, #ffe4ce78 48%, #e2daf23d 57%, transparent 79%);
+  background: linear-gradient(112deg, transparent 18%, #ffe4ceb8 48%, #e2daf25c 57%, transparent 79%);
   mix-blend-mode: overlay;
   pointer-events: none;
+}
+.hero-art::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -18% -6%;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 42% 46% at 38% 50%, #ff8a5c66, transparent 70%),
+    radial-gradient(ellipse 40% 44% at 72% 46%, #9b7bff55, transparent 70%);
+  filter: blur(18px);
+  opacity: .55;
 }
 .motion-control {
   position: absolute;
@@ -181,19 +196,29 @@ useSeoMeta({
 
 @media (prefers-reduced-motion: no-preference) {
   .motion-control { display: inline-flex; }
-  .pricing-page::before { animation: ambient-drift 18s ease-in-out infinite alternate; }
-  .film-ribbon { animation: film-drift 12s ease-in-out infinite alternate; }
+  .pricing-page::before { animation: ambient-drift 14s ease-in-out infinite alternate; }
+  .film-ribbon { animation: film-drift 9s ease-in-out infinite alternate; }
   .film-ribbon::after { animation: film-exposure 13s ease-in-out infinite; }
-  .pricing-page::before, .film-ribbon, .film-ribbon::after { animation-play-state: var(--pricing-motion); }
+  .hero-art::before { animation: hero-glow 6s ease-in-out infinite alternate; }
+  .pricing-page::before, .film-ribbon, .film-ribbon::after, .hero-art::before { animation-play-state: var(--pricing-motion); }
 }
-@keyframes ambient-drift { to { transform: translate3d(-2%, 2%, 0) scale(1.035); } }
+@keyframes ambient-drift {
+  0% { transform: translate3d(0, 0, 0) scale(1); opacity: .8; }
+  50% { transform: translate3d(-4%, 3%, 0) scale(1.08); opacity: 1; }
+  100% { transform: translate3d(3%, -2%, 0) scale(1.12); opacity: 1; }
+}
 @keyframes film-drift {
-  from { transform: translate3d(-.6%, .7%, 0) rotate(-4deg); }
-  to { transform: translate3d(.6%, -1%, 0) rotate(-2deg); }
+  0% { transform: translate3d(-2.5%, 2%, 0) rotate(-6.5deg) scale(.98); }
+  50% { transform: translate3d(1%, -1.5%, 0) rotate(-3deg) scale(1.03); }
+  100% { transform: translate3d(2.5%, -3%, 0) rotate(-.5deg) scale(1.01); }
 }
 @keyframes film-exposure {
   0%, 12% { transform: translateX(0); }
   78%, 100% { transform: translateX(310%); }
+}
+@keyframes hero-glow {
+  0% { opacity: .35; transform: scale(.94) translateX(-3%); }
+  100% { opacity: .95; transform: scale(1.08) translateX(3%); }
 }
 
 @media (min-width: 661px) and (max-width: 920px) {

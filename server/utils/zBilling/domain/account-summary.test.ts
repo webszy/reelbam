@@ -58,7 +58,7 @@ function order(
     status: 'paid',
     amount: 899,
     currency: 'USD',
-    priceCodeSnapshot: 'credit_pack_10_usd',
+    priceCodeSnapshot: 'credit_pack_100_usd',
     entitlementSnapshot: [PACK_10],
     paidAt: new Date('2026-08-13T10:00:00.000Z'),
     createdAt: new Date('2026-08-13T09:00:00.000Z'),
@@ -207,13 +207,13 @@ describe('selectLatestPurchase', () => {
       [
         order({
           amount: 499,
-          priceCodeSnapshot: 'credit_pack_5_usd',
+          priceCodeSnapshot: 'credit_pack_50_usd',
           entitlementSnapshot: [PACK_5],
           paidAt: new Date('2026-07-01T00:00:00.000Z'),
         }),
         order({
           amount: 899,
-          priceCodeSnapshot: 'credit_pack_10_usd',
+          priceCodeSnapshot: 'credit_pack_100_usd',
           entitlementSnapshot: [PACK_10],
           paidAt: new Date('2026-08-13T00:00:00.000Z'),
         }),
@@ -237,14 +237,14 @@ describe('selectLatestPurchase', () => {
       [
         order({
           amount: 499,
-          priceCodeSnapshot: 'credit_pack_5_usd',
+          priceCodeSnapshot: 'credit_pack_50_usd',
           entitlementSnapshot: [PACK_5],
           paidAt,
           createdAt: new Date('2026-08-13T08:00:00.000Z'),
         }),
         order({
           amount: 1999,
-          priceCodeSnapshot: 'credit_pack_30_usd',
+          priceCodeSnapshot: 'credit_pack_300_usd',
           entitlementSnapshot: [PACK_30],
           paidAt,
           createdAt: new Date('2026-08-13T09:00:00.000Z'),
@@ -308,7 +308,7 @@ describe('selectLatestPurchase', () => {
         }),
         order({
           amount: 499,
-          priceCodeSnapshot: 'credit_pack_5_usd',
+          priceCodeSnapshot: 'credit_pack_50_usd',
           entitlementSnapshot: [PACK_5],
           paidAt: new Date('2026-07-01T00:00:00.000Z'),
         }),

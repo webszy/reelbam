@@ -761,7 +761,7 @@ function baseOrder(overrides: Partial<BillingOrderRow> = {}): BillingOrderRow {
     providerPaidAmount: null,
     refundVersion: 0,
     productNameSnapshot: '5 Credits',
-    priceCodeSnapshot: 'credit_pack_5_usd',
+    priceCodeSnapshot: 'credit_pack_50_usd',
     entitlementSnapshot: [PACK_5],
     provider: 'creem',
     providerCheckoutId: 'ch_1',
