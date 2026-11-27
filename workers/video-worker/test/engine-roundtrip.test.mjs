@@ -42,7 +42,7 @@ async function runtimeOptions(directory) {
 }
 
 async function migrate(binding) {
-  for (const file of ['0000_fast_magdalene.sql', '0001_video_business.sql', '0002_provider_cost_check.sql', '0003_ledger_integrity.sql']) {
+  for (const file of ['0000_fast_magdalene.sql', '0001_video_business.sql', '0002_provider_cost_check.sql', '0003_ledger_integrity.sql', '0004_v1_pricing.sql']) {
     for (const statement of readFileSync(join(root, 'drizzle', file), 'utf8').split('--> statement-breakpoint')) {
       if (statement.trim()) await binding.prepare(statement).run()
     }

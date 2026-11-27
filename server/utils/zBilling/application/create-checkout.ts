@@ -3,7 +3,7 @@
  * pending-order insert ownership, and Creem Test Checkout persistence.
  */
 
-import { and, eq } from 'drizzle-orm'
+import { and, desc, eq, inArray } from 'drizzle-orm'
 import {
   billingOrders,
   billingPrices,
@@ -11,11 +11,10 @@ import {
   productEntitlements,
 } from '../../../database/schema'
 import type { Database } from '../../../database/client'
-import {
-  CHECKOUT_CREDIT_PACK_CONTRACTS,
-  type CheckoutEnabledPriceCode,
-  type EntitlementSnapshot,
-  type EntitlementSnapshotItem,
+import type {
+  BillingPriceCode,
+  EntitlementSnapshot,
+  EntitlementSnapshotItem,
 } from '../../../types/billing'
 import { CheckoutError, AppError } from '../../errors'
 import { matchesCheckoutEntitlement } from '../domain/credit-ledger'
@@ -29,6 +28,7 @@ import {
   validateCreemProduct,
 } from '../providers/creem'
 import type { LocalUser } from '../../../services/user-profile'
+import { BILLING_PRODUCTS, CHECKOUT_CREDIT_PACK_CONTRACTS, catalogCodes, creditPackEntitlement, resolveCreditPackKey, type CreditPackKey, type CreditPackPriceCode } from '../../../../shared/billing-catalog'
 
 type ServerEvent = Parameters<typeof getRequestURL>[0]
 
@@ -36,7 +36,7 @@ export interface CheckoutCatalogSnapshot {
   productId: string
   productName: string
   priceId: string
-  priceCode: CheckoutEnabledPriceCode
+  priceCode: CreditPackKey | CreditPackPriceCode
   amount: number
   currency: string
   units: number
@@ -115,15 +115,13 @@ export function buildCheckoutSuccessUrl(
   return `${appOrigin}/pricing?order=${encodeURIComponent(orderId)}`
 }
 
-/**
- * Load an enabled one-time credit pack and freeze its exact entitlement
- * snapshot. Fail closed on every catalog or provider-contract mismatch.
- */
-export async function loadCheckoutCatalog(
+export async function loadMappedProduct(
   database: Database,
-  priceCode: CheckoutEnabledPriceCode,
-): Promise<CheckoutCatalogSnapshot> {
-  const checkoutContract = CHECKOUT_CREDIT_PACK_CONTRACTS[priceCode]
+  productKey: keyof typeof BILLING_PRODUCTS,
+) {
+  const checkoutContract = BILLING_PRODUCTS[productKey]
+  if (!checkoutContract?.enabled) throw new AppError('SERVICE_UNAVAILABLE')
+  const { productCode, priceCode } = catalogCodes(productKey)
   const rows = await database
     .select({
       price: billingPrices,
@@ -134,7 +132,8 @@ export async function loadCheckoutCatalog(
       billingProducts,
       eq(billingPrices.productId, billingProducts.id),
     )
-    .where(eq(billingPrices.code, priceCode))
+    .where(inArray(billingPrices.code, [priceCode, productKey]))
+    .orderBy(desc(eq(billingPrices.code, priceCode)))
     .limit(1)
 
   const row = rows[0]
@@ -143,11 +142,19 @@ export async function loadCheckoutCatalog(
   }
 
   const { price, product } = row
+  const matchesCatalog = price.code === priceCode && product.code === productCode
+  const matchesKey = price.code === productKey && product.code === productKey
+  const legacyPackName = matchesCatalog && checkoutContract.productType === 'credit_pack'
+    ? `${checkoutContract.name} (${checkoutContract.credits} Credits)`
+    : undefined
 
   if (
     !price.active
     || !product.active
-    || product.productKind !== 'credit_pack'
+    || product.productKind !== checkoutContract.productType
+    || !(matchesCatalog || matchesKey)
+    || (product.name !== checkoutContract.name && product.name !== legacyPackName)
+    || price.productId !== product.id
     || price.billingType !== 'one_time'
     || price.amount !== checkoutContract.amount
     || price.currency !== checkoutContract.currency
@@ -163,7 +170,17 @@ export async function loadCheckoutCatalog(
   if (!providerProductId) {
     throw new AppError('SERVICE_UNAVAILABLE')
   }
+  return { product, price, providerProductId }
+}
 
+export async function loadCheckoutCatalog(
+  database: Database,
+  code: CreditPackKey | CreditPackPriceCode,
+): Promise<CheckoutCatalogSnapshot> {
+  const productKey = resolveCreditPackKey(code)
+  if (!productKey) throw new AppError('SERVICE_UNAVAILABLE')
+  const { product, price, providerProductId } = await loadMappedProduct(database, productKey)
+  const checkoutContract = CHECKOUT_CREDIT_PACK_CONTRACTS[productKey]
   const entitlements = await database
     .select()
     .from(productEntitlements)
@@ -173,7 +190,7 @@ export async function loadCheckoutCatalog(
     entitlements.length !== 1
     || !matchesCheckoutEntitlement(
       entitlements[0]!,
-      checkoutContract.entitlement,
+      creditPackEntitlement(checkoutContract),
     )
   ) {
     throw new AppError('SERVICE_UNAVAILABLE')
@@ -193,10 +210,10 @@ export async function loadCheckoutCatalog(
     productId: product.id,
     productName: product.name,
     priceId: price.id,
-    priceCode,
+    priceCode: price.code === productKey ? productKey : checkoutContract.priceCode,
     amount: price.amount,
     currency: price.currency,
-    units: checkoutContract.units,
+    units: 1,
     provider: 'creem',
     providerProductId,
     entitlementSnapshot: [snapshotItem],
@@ -296,7 +313,7 @@ export async function initiateCheckout(input: {
   event: ServerEvent
   database: Database
   localUser: LocalUser
-  priceCode: CheckoutEnabledPriceCode
+  priceCode: BillingPriceCode
   idempotencyKey: string
 }): Promise<{ checkoutUrl: string }> {
   const { event, database, localUser, priceCode, idempotencyKey } = input
@@ -313,6 +330,9 @@ export async function initiateCheckout(input: {
     return resolved
   }
 
+  const activeCode = resolveCreditPackKey(priceCode)
+  if (!activeCode) throw new AppError('SERVICE_UNAVAILABLE')
+
   // Verified primary email before any order or Provider call.
   const email = typeof localUser.primaryEmail === 'string'
     ? localUser.primaryEmail.trim()
@@ -324,12 +344,13 @@ export async function initiateCheckout(input: {
   // Trusted app origin early so misconfiguration fails before Provider work.
   const appOrigin = resolveTrustedAppOrigin(event)
 
-  const catalog = await loadCheckoutCatalog(database, priceCode)
+  const catalog = await loadCheckoutCatalog(database, activeCode)
 
   const productValidation = await validateCreemProduct(
     event,
     catalog.providerProductId,
     catalog.currency,
+    catalog.amount,
   )
   if (productValidation !== 'ok') {
     // No order, no Checkout POST.
@@ -354,6 +375,7 @@ export async function initiateCheckout(input: {
         amount: catalog.amount,
         currency: catalog.currency,
         productNameSnapshot: catalog.productName,
+        productSnapshot: { productType: 'credit_pack', productKey: activeCode, providerProductId: catalog.providerProductId },
         priceCodeSnapshot: catalog.priceCode,
         entitlementSnapshot: catalog.entitlementSnapshot,
         provider: catalog.provider,

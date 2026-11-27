@@ -8,9 +8,7 @@
 import type { BillingAccountSummaryData } from '../../../types/api'
 import type { BillingOrderStatus } from '../../../types/billing'
 
-import { CREDIT_PACK_PRICE_CODES } from '../../../../shared/billing-catalog'
-export const ACCOUNT_SUMMARY_CREDIT_PACK_PRICE_CODES = CREDIT_PACK_PRICE_CODES
-export type AccountSummaryCreditPackPriceCode = (typeof CREDIT_PACK_PRICE_CODES)[number]
+import { KNOWN_CREDIT_PACK_CODES } from '../../../../shared/billing-catalog'
 
 export interface AccountSummaryGrantInput {
   userId: string
@@ -28,6 +26,7 @@ export interface AccountSummaryOrderInput {
   amount: number
   currency: string
   priceCodeSnapshot: string
+  productSnapshot?: { productType: string } | null
   entitlementSnapshot: unknown
   paidAt: Date | string | null
   createdAt: Date | string
@@ -70,12 +69,6 @@ function parseSnapshotJson(value: unknown): unknown {
   catch {
     return value
   }
-}
-
-export function isAccountSummaryCreditPackPriceCode(
-  value: unknown,
-): value is AccountSummaryCreditPackPriceCode {
-  return typeof value === 'string' && CREDIT_PACK_PRICE_CODES.some(code => code === value)
 }
 
 /**
@@ -196,7 +189,10 @@ export function isEligibleLatestPurchaseOrder(
   if (order.status !== 'paid') {
     return false
   }
-  if (!isAccountSummaryCreditPackPriceCode(order.priceCodeSnapshot)) {
+  const creditPack = order.productSnapshot
+    ? order.productSnapshot.productType === 'credit_pack'
+    : KNOWN_CREDIT_PACK_CODES.some(key => key === order.priceCodeSnapshot)
+  if (!creditPack) {
     return false
   }
   return toValidDate(order.paidAt) !== null

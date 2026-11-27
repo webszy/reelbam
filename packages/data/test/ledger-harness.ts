@@ -32,6 +32,7 @@ const MIGRATIONS = [
   '0001_video_business.sql',
   '0002_provider_cost_check.sql',
   '0003_ledger_integrity.sql',
+  '0004_v1_pricing.sql',
 ] as const
 
 const drizzleDir = fileURLToPath(new URL('../../../drizzle', import.meta.url))
@@ -90,8 +91,8 @@ function wrapSqlite(sqlite: DatabaseSync): Database {
     async run() { return this.execute() }
     async raw() {
       const stmt = sqlite.prepare(this.query)
-      const rows = stmt.all(...this.params) as Record<string, unknown>[]
-      return rows.map(row => stmt.columns().map(column => row[column.name]))
+      stmt.setReturnArrays(true)
+      return stmt.all(...this.params)
     }
   }
   const binding = {

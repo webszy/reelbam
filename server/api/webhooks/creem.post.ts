@@ -26,8 +26,10 @@ import type {
 } from '../../types/billing'
 import {
   verifyAndNormalizeCreemWebhook,
+  type CreemCheckoutCompletedFacts,
   type NormalizedCreemWebhookEvent,
 } from '../../utils/zBilling/application/handle-webhook'
+import { retrieveCreemPaidAmount } from '../../utils/zBilling/providers/creem'
 import {
   evaluateCheckoutCompletedAgainstOrder,
   isUniqueConstraintError,
@@ -489,12 +491,19 @@ export async function ensureOrderCreditFulfillment(
 export async function applyCheckoutCompleted(
   database: Database,
   event: Extract<NormalizedCreemWebhookEvent, { kind: 'checkout.completed' }>,
+  readPaidAmount?: (checkout: CreemCheckoutCompletedFacts) => Promise<number | null>,
 ): Promise<{ ok: true } | { ok: false, errorCode: string }> {
-  const { checkout } = event
+  const checkout = { ...event.checkout }
   const order = await findOrderByProviderCheckoutId(database, checkout.checkoutId)
 
   if (!order) {
     return { ok: false, errorCode: 'ORDER_NOT_FOUND' }
+  }
+
+  if (order.productSnapshot && checkout.paidAmount == null && readPaidAmount) {
+    checkout.paidAmount = order.providerOrderId === checkout.providerOrderId && order.providerPaidAmount != null
+      ? order.providerPaidAmount
+      : await readPaidAmount(checkout)
   }
 
   const match = evaluateCheckoutCompletedAgainstOrder({
@@ -504,6 +513,7 @@ export async function applyCheckoutCompleted(
       amount: order.amount,
       currency: order.currency,
       providerOrderId: order.providerOrderId,
+      productSnapshot: order.productSnapshot,
     },
     checkout,
   })
@@ -571,6 +581,7 @@ export async function applyCheckoutCompleted(
       .set({
         status: 'paid',
         providerOrderId: checkout.providerOrderId,
+        ...(order.productSnapshot ? { providerPaidAmount: checkout.paidAmount } : {}),
         failureCode: null,
         paidAt: candidatePaidAt,
         updatedAt: now,
@@ -1015,6 +1026,7 @@ async function processNormalizedEvent(
   database: Database,
   event: NormalizedCreemWebhookEvent,
   webhookRow: WebhookEventRow,
+  serverEvent: ServerEvent,
 ): Promise<{ httpStatus: number }> {
   // Already processed — acknowledge without re-applying.
   if (webhookRow.status === 'processed') {
@@ -1038,7 +1050,7 @@ async function processNormalizedEvent(
 
   let applied: { ok: true } | { ok: false, errorCode: string }
   if (event.kind === 'checkout.completed') {
-    applied = await applyCheckoutCompleted(database, event)
+    applied = await applyCheckoutCompleted(database, event, checkout => retrieveCreemPaidAmount(serverEvent, checkout))
   }
   else if (event.kind === 'refund.created') {
     applied = await applyRefundCreated(database, event)
@@ -1100,7 +1112,7 @@ export default defineEventHandler(async (event) => {
   try {
     const result = await runDatabaseOperation(event, async (database) => {
       const registered = await registerWebhookEvent(database, verified.event)
-      return processNormalizedEvent(database, verified.event, registered.row)
+      return processNormalizedEvent(database, verified.event, registered.row, event)
     })
 
     setResponseStatus(event, result.httpStatus)

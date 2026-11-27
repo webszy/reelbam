@@ -64,11 +64,17 @@ describe('parseIdempotencyKey', () => {
 })
 
 describe('parseCheckoutPriceCode', () => {
-  it('accepts the three enabled one-time credit packs', () => {
+  it('accepts V1 product keys and previous price codes for order replays', () => {
     const priceCodes = [
+      'credit_pack_5_usd',
+      'credit_pack_10_usd',
+      'credit_pack_30_usd',
       'credit_pack_50_usd',
       'credit_pack_100_usd',
       'credit_pack_300_usd',
+      'credits_starter',
+      'credits_creator',
+      'credits_studio',
     ]
 
     for (const priceCode of priceCodes) {
@@ -85,6 +91,10 @@ describe('parseCheckoutPriceCode', () => {
     assert.throws(() => parseCheckoutPriceCode({ priceCode: 'credit_pack_20_usd' }))
     assert.throws(() => parseCheckoutPriceCode({ priceCode: 'credit_pack_500_usd' }))
     assert.throws(() => parseCheckoutPriceCode({ priceCode: 'unknown' }))
+    assert.throws(() => parseCheckoutPriceCode({ productKey: 'generation_199' }))
+    assert.throws(() => parseCheckoutPriceCode({ productKey: 'credits_starter', priceCode: 'credits_studio' }))
+    assert.equal(parseCheckoutPriceCode({ productKey: 'credits_creator', priceCode: 'credit_pack_100_usd' }), 'credits_creator')
+    assert.equal(parseCheckoutPriceCode({ productKey: 'credits_creator', credits: 999, amount: 1 }), 'credits_creator')
     assert.throws(() => parseCheckoutPriceCode({}))
     assert.throws(() => parseCheckoutPriceCode(null))
   })
@@ -156,8 +166,9 @@ describe('resolveExistingCheckoutOrder', () => {
       currency: 'USD',
       providerPaidAmount: null,
       refundVersion: 0,
-      productNameSnapshot: 'Starter (50 Credits)',
-      priceCodeSnapshot: 'credit_pack_50_usd',
+      productNameSnapshot: '5 Credits',
+      productSnapshot: null,
+      priceCodeSnapshot: 'credit_pack_5_usd',
       entitlementSnapshot: [],
       provider: 'creem',
       providerCheckoutId: null,
@@ -181,7 +192,7 @@ describe('resolveExistingCheckoutOrder', () => {
         providerCheckoutUrl: 'https://checkout.creem.io/ch_1',
         providerCheckoutId: 'ch_1',
       }),
-      'credit_pack_50_usd',
+      'credit_pack_5_usd',
     )
     assert.equal(result.checkoutUrl, 'https://checkout.creem.io/ch_1')
   })
@@ -189,18 +200,30 @@ describe('resolveExistingCheckoutOrder', () => {
   it('returns IDEMPOTENCY_KEY_REUSED for a different price code', () => {
     assertCheckoutError(
       () => resolveExistingCheckoutOrder(
-        baseOrder({ priceCodeSnapshot: 'credit_pack_100_usd' }),
-        'credit_pack_50_usd',
+        baseOrder({ priceCodeSnapshot: 'credit_pack_10_usd' }),
+        'credit_pack_5_usd',
       ),
       'IDEMPOTENCY_KEY_REUSED',
     )
+  })
+
+  it('reuses a checkout started with either identifier of the same pack', () => {
+    const url = 'https://checkout.creem.io/ch_1'
+    for (const [stored, requested] of [
+      ['credits_starter', 'credit_pack_50_usd'],
+      ['credit_pack_100_usd', 'credits_creator'],
+      ['credit_pack_300_usd', 'credits_studio'],
+    ] as const) {
+      assert.deepEqual(resolveExistingCheckoutOrder(baseOrder({ priceCodeSnapshot: stored, providerCheckoutUrl: url }), requested), { checkoutUrl: url })
+    }
+    assertCheckoutError(() => resolveExistingCheckoutOrder(baseOrder({ priceCodeSnapshot: 'credit_pack_5_usd' }), 'credits_starter'), 'IDEMPOTENCY_KEY_REUSED')
   })
 
   it('returns CHECKOUT_FAILED for a failed order', () => {
     assertCheckoutError(
       () => resolveExistingCheckoutOrder(
         baseOrder({ status: 'failed' }),
-        'credit_pack_50_usd',
+        'credit_pack_5_usd',
       ),
       'CHECKOUT_FAILED',
     )
@@ -210,7 +233,7 @@ describe('resolveExistingCheckoutOrder', () => {
     assertCheckoutError(
       () => resolveExistingCheckoutOrder(
         baseOrder({ failureCode: 'CHECKOUT_CREATION_UNKNOWN' }),
-        'credit_pack_50_usd',
+        'credit_pack_5_usd',
       ),
       'CHECKOUT_CREATION_UNKNOWN',
     )
@@ -220,7 +243,7 @@ describe('resolveExistingCheckoutOrder', () => {
     assertCheckoutError(
       () => resolveExistingCheckoutOrder(
         baseOrder({ status: 'pending', failureCode: null }),
-        'credit_pack_50_usd',
+        'credit_pack_5_usd',
       ),
       'CHECKOUT_IN_PROGRESS',
     )

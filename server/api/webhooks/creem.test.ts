@@ -761,7 +761,8 @@ function baseOrder(overrides: Partial<BillingOrderRow> = {}): BillingOrderRow {
     providerPaidAmount: null,
     refundVersion: 0,
     productNameSnapshot: '5 Credits',
-    priceCodeSnapshot: 'credit_pack_50_usd',
+    productSnapshot: null,
+    priceCodeSnapshot: 'credit_pack_5_usd',
     entitlementSnapshot: [PACK_5],
     provider: 'creem',
     providerCheckoutId: 'ch_1',
@@ -1030,6 +1031,57 @@ describe('buildExpectedOrderCreditFulfillment', () => {
 })
 
 describe('applyCheckoutCompleted credit fulfillment', () => {
+  function starterOrder() {
+    return baseOrder({
+      productNameSnapshot: 'Starter', priceCodeSnapshot: 'credits_starter', entitlementSnapshot: [PACK_50],
+      productSnapshot: { productType: 'credit_pack', productKey: 'credits_starter', providerProductId: 'test-starter' },
+    })
+  }
+
+  it('checks the signed product and gross amount against a V1 order and grants its snapshot only once', async () => {
+    const database = new FakeFulfillmentDatabase()
+    database.orders = [starterOrder()]
+    const payload = JSON.parse(sampleBody())
+    payload.object.product = { id: 'test-starter' }
+    payload.object.order.product = 'test-starter'
+    payload.object.order.amount_paid = 499
+    const rawBody = JSON.stringify(payload)
+    const verified = await verifyAndNormalizeCreemWebhook({
+      rawBody, signatureHeader: await computeCreemWebhookSignature(rawBody, SECRET), webhookSecret: SECRET,
+    })
+    assert.ok(verified.ok && verified.event.kind === 'checkout.completed')
+    const { event } = verified
+    for (const wrong of [
+      { providerProductId: 'other-product' }, { paidAmount: 498 }, { paidAmount: null }, { paidAmount: 0 }, { currency: 'EUR' },
+    ]) {
+      const result = await applyCheckoutCompleted(database.asDatabase(), { ...event, checkout: { ...event.checkout, ...wrong } })
+      assert.equal(result.ok, false)
+    }
+    assert.equal(database.orders[0]?.status, 'pending')
+    assert.equal(database.grants.length, 0)
+    for (const providerEventId of ['first', 'repeat']) {
+      assert.deepEqual(await applyCheckoutCompleted(database.asDatabase(), { ...event, providerEventId }), { ok: true })
+    }
+    assert.equal(database.orders[0]?.providerPaidAmount, 499)
+    assert.deepEqual(database.grants.map(grant => grant.grantedQuantity), [50])
+    assert.deepEqual(database.transactions.map(transaction => transaction.quantity), [50])
+    assert.equal(database.grants[0]!.expiresAt!.getTime() - database.orders[0]!.paidAt!.getTime(), 365 * MS_PER_DAY)
+  })
+
+  it('uses a matching provider lookup for a compact V1 event and reuses confirmed payment on replay', async () => {
+    const database = new FakeFulfillmentDatabase()
+    database.orders = [starterOrder()]
+    const original = checkoutEvent()
+    const compact = { ...original, checkout: { ...original.checkout, providerProductId: 'test-starter' } }
+    let lookups = 0
+    const lookup = async () => { lookups++; return 499 }
+    for (let delivery = 0; delivery < 2; delivery++) {
+      assert.deepEqual(await applyCheckoutCompleted(database.asDatabase(), compact, lookup), { ok: true })
+    }
+    assert.equal(lookups, 1)
+    assert.deepEqual(database.transactions.map(transaction => transaction.quantity), [50])
+  })
+
   it('pays a pending order and creates exactly one grant and one grant transaction', async () => {
     const db = new FakeFulfillmentDatabase()
     db.orders = [baseOrder()]

@@ -8,10 +8,11 @@ import { ProviderRegistry } from '../../packages/video-core/src/providers/regist
 import type { ProviderAdapter } from '../../packages/video-core/src/provider.ts'
 import { validateGenerationInput } from '../../packages/video-core/src/validation.ts'
 import { validateTemplateRegistry } from '../../packages/template-core/src/registry.ts'
-import { canonicalizeGenerationInput, hashCanonicalInput } from '../../packages/data/src/credits/contract.ts'
+import { canonicalizeGenerationInput, hashCanonicalInput, parseCreditQuoteSnapshot } from '../../packages/data/src/credits/contract.ts'
 import { getAvailableCredits } from '../../packages/data/src/credits/spendable.ts'
 import { insertGrant, insertGrantTransaction, insertUser, openLedgerDatabase } from '../../packages/data/test/ledger-harness.ts'
 import { DEMO_TEMPLATES, listPublishedTemplates } from '../../shared/templates.ts'
+import type { TemplatePricing } from '../../shared/templates.ts'
 import { localMockRegistries } from '../../workers/video-worker/src/catalog.ts'
 import { errorCode } from '../../packages/template-core/test/fixtures.ts'
 import { createServerTemplateRegistry, getServerTemplateGenerationAvailability, resolvePublicTemplateGeneration, type ServerTemplateCatalog } from './engine.ts'
@@ -119,6 +120,33 @@ test('private helper shares strict compiler/validator rules and rejects prototyp
 
 test('server resolver rejects client attempts to override trusted generation parameters', () => {
   assert.throws(() => resolvePublicTemplateGeneration({ ...context(), slug: 'night-walk', userInputs: { ...userInputs, resolution: '1080p' } }), errorCode('invalid_inputs'))
+})
+
+test('credit costs and single-use offers are independently resolved from each template and frozen at quote time', () => {
+  const command = { ...context(), slug: 'night-walk', userInputs: { ...userInputs, character: ' A courier ' } }
+  const template = listPublishedTemplates().find(item => item.slug === command.slug)!
+  function quote(pricing: TemplatePricing) {
+    const publicTemplates = DEMO_TEMPLATES.map(item => item === template ? { ...item, pricing } : item)
+    return resolvePublicTemplateGeneration(command, { publicTemplates })
+  }
+  const initial = quote(template.pricing)
+  const revised = quote({ revision: 2, creditCost: 17, singleGeneration: { enabled: true, productKey: 'generation_399' } })
+  assert.deepEqual(parseCreditQuoteSnapshot(revised.creditQuote), {
+    schemaVersion: 1, unit: 'credit', creditAmount: 17, pricingRuleRevision: 2, pricingRuleId: template.id,
+  })
+  assert.deepEqual(revised.singleGenerationQuote, {
+    productKey: 'generation_399', amount: 399, currency: 'USD',
+    generation: { ...revised.templateSnapshot, successfulGenerations: 1 },
+  })
+  assert.equal(revised.singleGenerationQuote?.generation.normalizedInputs.character, 'A courier')
+  assert.equal(revised.singleGenerationQuote?.generation.resolvedParameters.resolution, '720p')
+  assert.ok(Object.isFrozen(revised.singleGenerationQuote?.generation))
+  assert.equal(initial.creditQuote.creditAmount, 13)
+  assert.equal(initial.singleGenerationQuote?.amount, 199)
+  const creditsOnly = quote({ ...template.pricing, singleGeneration: { ...template.pricing.singleGeneration, enabled: false } })
+  assert.deepEqual(creditsOnly.creditQuote, initial.creditQuote)
+  assert.equal(creditsOnly.singleGenerationQuote, null)
+  assert.throws(() => quote({ ...template.pricing, creditCost: 0.5 }), errorCode('invalid_template'))
 })
 
 test('Night Walk full integration validates service input and routing with zero submit, network, task or credit effects', async (t) => {

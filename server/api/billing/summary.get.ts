@@ -6,16 +6,16 @@
  * - Never contacts Creem; never writes billing data; never returns raw
  *   order/provider/customer/snapshot fields.
  */
-import { and, desc, eq, gt, isNotNull, lte, inArray } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
 import type { BillingAccountSummaryResponse } from '../../types/api'
 import { runDatabaseOperation } from '../../database/client'
 import { billingOrders, entitlementGrants } from '../../database/schema'
 import { ensureLocalUser } from '../../services/users'
 import { AppError, handleApiEnvelopeError } from '../../utils/errors'
 import {
-  ACCOUNT_SUMMARY_CREDIT_PACK_PRICE_CODES,
   buildAccountSummaryFromLocalRows,
 } from '../../utils/zBilling/domain/account-summary'
+import { KNOWN_CREDIT_PACK_CODES } from '../../../shared/billing-catalog'
 
 export default defineEventHandler(
   async (event): Promise<BillingAccountSummaryResponse> => {
@@ -57,6 +57,7 @@ export default defineEventHandler(
             amount: billingOrders.amount,
             currency: billingOrders.currency,
             priceCodeSnapshot: billingOrders.priceCodeSnapshot,
+            productSnapshot: billingOrders.productSnapshot,
             entitlementSnapshot: billingOrders.entitlementSnapshot,
             paidAt: billingOrders.paidAt,
             createdAt: billingOrders.createdAt,
@@ -67,7 +68,10 @@ export default defineEventHandler(
               eq(billingOrders.userId, localUser.id),
               eq(billingOrders.status, 'paid'),
               isNotNull(billingOrders.paidAt),
-              inArray(billingOrders.priceCodeSnapshot, ACCOUNT_SUMMARY_CREDIT_PACK_PRICE_CODES),
+              or(
+                sql`json_extract(${billingOrders.productSnapshot}, '$.productType') = 'credit_pack'`,
+                and(isNull(billingOrders.productSnapshot), inArray(billingOrders.priceCodeSnapshot, KNOWN_CREDIT_PACK_CODES)),
+              ),
             ),
           )
           .orderBy(desc(billingOrders.paidAt), desc(billingOrders.createdAt))

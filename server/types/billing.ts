@@ -4,10 +4,7 @@
  * Checkout catalog bindings stay here because they depend on the Nuxt shared catalog.
  */
 
-import {
-  CREDIT_PACK_PRICE_CODES,
-  type CreditPackPriceCode,
-} from '../../shared/billing-catalog'
+import { CREDIT_PACK_PRICE_CODES, KNOWN_CREDIT_PACK_CODES, type CreditPackPriceCode } from '../../shared/billing-catalog'
 
 export {
   billingDisputeStatuses,
@@ -46,8 +43,8 @@ export {
   type GrantCadence,
 } from '../../packages/data/src/schema/billing-values.ts'
 
-export const billingPriceCodes = CREDIT_PACK_PRICE_CODES
-export type BillingPriceCode = CreditPackPriceCode
+export const billingPriceCodes = KNOWN_CREDIT_PACK_CODES
+export type BillingPriceCode = (typeof billingPriceCodes)[number]
 
 export const checkoutFailureCodes = [
   'CHECKOUT_CREATION_UNKNOWN',
@@ -57,8 +54,5 @@ export const checkoutFailureCodes = [
 export type CheckoutFailureCode = (typeof checkoutFailureCodes)[number]
 
 export const CHECKOUT_ENABLED_PRICE_CODES = CREDIT_PACK_PRICE_CODES
-
-export type CheckoutEnabledPriceCode
-  = (typeof CHECKOUT_ENABLED_PRICE_CODES)[number]
-
+export type CheckoutEnabledPriceCode = CreditPackPriceCode
 export { CHECKOUT_CREDIT_PACK_CONTRACTS } from '../../shared/billing-catalog'

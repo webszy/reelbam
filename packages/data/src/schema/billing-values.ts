@@ -2,13 +2,33 @@
  * Pure billing enums and entitlement snapshot types used by the Drizzle schema.
  * Checkout catalog codes stay in the Nuxt server; this module does not import it.
  */
+import type { GenerationMode, GenerationParameters } from '@reelbam/video-contracts'
 
 export const billingProductKinds = [
   'credit_pack',
+  'single_generation',
   'subscription',
 ] as const
 
 export type BillingProductKind = (typeof billingProductKinds)[number]
+
+export interface SingleGenerationScope {
+  readonly successfulGenerations: 1
+  readonly templateId: string
+  readonly templateVersion: number
+  readonly normalizedInputs: Readonly<Record<string, string>>
+  readonly modelId: string
+  readonly generationMode: GenerationMode
+  readonly resolvedParameters: GenerationParameters
+}
+
+export type OrderProductSnapshot = {
+  readonly productKey: string
+  readonly providerProductId: string
+} & (
+  | { readonly productType: 'credit_pack' }
+  | { readonly productType: 'single_generation', readonly generation: SingleGenerationScope }
+)
 
 export const billingTypes = [
   'one_time',

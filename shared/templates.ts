@@ -1,4 +1,5 @@
 /** Public template catalog. Safe for the client, the list, and detail pages. No generation prompts. */
+import { SINGLE_GENERATION_PRODUCTS, type SingleGenerationKey } from './billing-catalog.ts'
 
 export type TemplateStatus = 'draft' | 'published' | 'archived'
 export type TemplateFieldType = 'text' | 'textarea' | 'select'
@@ -24,6 +25,18 @@ export interface TemplateGenerationOptions {
   duration: number
 }
 
+export interface TemplatePricing {
+  revision: number
+  creditCost: number
+  singleGeneration: { enabled: boolean, productKey: SingleGenerationKey }
+}
+
+export function singleGenerationOffer(pricing: TemplatePricing) {
+  const { productKey, enabled } = pricing.singleGeneration
+  const product = SINGLE_GENERATION_PRODUCTS[productKey]
+  return enabled && product?.enabled ? { productKey, ...product } : null
+}
+
 export interface PublicTemplate {
   id: string
   slug: string
@@ -43,6 +56,7 @@ export interface PublicTemplate {
   previewUploadDate?: string
   inputFields: readonly TemplateInputField[]
   generationOptions: TemplateGenerationOptions
+  pricing: TemplatePricing
   seoTitle: string
   seoDescription: string
   ogImage?: string
@@ -86,6 +100,7 @@ export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
   {
     id: 'tmpl_01_night_walk',
     slug: 'night-walk',
+    pricing: { revision: 1, creditCost: 13, singleGeneration: { enabled: true, productKey: 'generation_199' } },
     title: 'Night Walk',
     description: 'A quiet neon street, wet pavement, and a slow walk into the lights.',
     category: 'Cinematic',

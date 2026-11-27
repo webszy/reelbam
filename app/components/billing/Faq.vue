@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { CHECKOUT_CREDIT_PACK_CONTRACTS } from '~~/shared/billing-catalog'
+import { listCreditPacks } from '~~/shared/billing-catalog'
 
-const durationDays = Object.values(CHECKOUT_CREDIT_PACK_CONTRACTS)[0]?.entitlement.duration_days ?? 365
+const durationDays = listCreditPacks()[0]?.validityDays ?? 365
 
 // Every answer mirrors enforced server rules: the frozen quote is the exact
 // charge, grants expire `duration_days` after payment, the soonest-expiring

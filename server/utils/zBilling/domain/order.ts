@@ -4,18 +4,13 @@ import type {
   BillingPriceCode,
 } from '../../../types/billing'
 import { CheckoutError } from '../../errors'
+import { matchesCreditPackCode } from '../../../../shared/billing-catalog'
+import type { CreemCheckoutCompletedFacts } from '../application/handle-webhook'
 
 export type BillingOrderRow = typeof billingOrders.$inferSelect
 
 /** Paid-order facts needed for local order matching (provider-agnostic shape). */
-export interface CheckoutCompletedMatchFacts {
-  checkoutId: string
-  providerOrderId: string
-  orderStatus: string
-  amount: number | null
-  currency: string | null
-  requestId: string | null
-}
+export type CheckoutCompletedMatchFacts = CreemCheckoutCompletedFacts
 
 /**
  * Pure match rules for applying a verified checkout.completed event to a
@@ -28,10 +23,18 @@ export function evaluateCheckoutCompletedAgainstOrder(input: {
     amount: number
     currency: string
     providerOrderId: string | null
+    productSnapshot?: BillingOrderRow['productSnapshot']
   }
   checkout: CheckoutCompletedMatchFacts
 }): { ok: true } | { ok: false, errorCode: string } {
   const { order, checkout } = input
+
+  if (order.productSnapshot) {
+    if (order.productSnapshot.productType !== 'credit_pack') return { ok: false, errorCode: 'ENTITLEMENT_SNAPSHOT_UNSUPPORTED' }
+    if (checkout.providerProductId !== order.productSnapshot.providerProductId) return { ok: false, errorCode: 'ORDER_PRODUCT_MISMATCH' }
+    if (checkout.paidAmount !== order.amount || checkout.amount !== order.amount) return { ok: false, errorCode: 'ORDER_AMOUNT_MISMATCH' }
+    if (checkout.currency !== order.currency) return { ok: false, errorCode: 'ORDER_CURRENCY_MISMATCH' }
+  }
 
   if (checkout.requestId && checkout.requestId !== order.id) {
     return { ok: false, errorCode: 'ORDER_REQUEST_ID_MISMATCH' }
@@ -85,7 +88,7 @@ export function resolveExistingCheckoutOrder(
   order: BillingOrderRow,
   priceCode: BillingPriceCode,
 ): { checkoutUrl: string } {
-  if (order.priceCodeSnapshot !== priceCode) {
+  if (!matchesCreditPackCode(order.priceCodeSnapshot, priceCode)) {
     throw new CheckoutError('IDEMPOTENCY_KEY_REUSED')
   }
 

@@ -12,6 +12,7 @@ import type {
   CheckoutProviderStage,
 } from '../../../types/api'
 import { AppError } from '../../errors'
+import { readPaidCheckout, type CreemCheckoutCompletedFacts } from '../application/handle-webhook'
 
 const CREEM_PRODUCTION_API_BASE = 'https://api.creem.io/v1'
 const CREEM_TEST_API_BASE = 'https://test-api.creem.io/v1'
@@ -497,6 +498,7 @@ export async function validateCreemProduct(
   event: ServerEvent,
   providerProductId: string,
   expectedCurrency: string,
+  expectedAmount: number,
 ): Promise<'ok' | 'unknown'> {
   const apiKey = getCreemApiKey(event)
   const apiBase = getCreemApiBase(event)
@@ -541,6 +543,7 @@ export async function validateCreemProduct(
       || status !== 'active'
       || (billingType !== 'onetime' && billingType !== 'one_time' && billingType !== 'one-time')
       || currency !== normalizedExpectedCurrency
+      || payload.price !== expectedAmount
       || !taxInclusive
     ) {
       return 'unknown'
@@ -596,6 +599,17 @@ async function retrieveCheckout(
       details: createHttpErrorDetails('retrieve', error),
     }
   }
+}
+
+export async function retrieveCreemPaidAmount(event: ServerEvent, expected: CreemCheckoutCompletedFacts) {
+  const response = await retrieveCheckout(event, expected.checkoutId)
+  const checkout = response.kind === 'response' ? readPaidCheckout(response.payload) : null
+  if (!checkout || checkout.checkoutId !== expected.checkoutId || checkout.providerOrderId !== expected.providerOrderId
+    || checkout.providerProductId !== expected.providerProductId || checkout.currency !== expected.currency
+    || checkout.amount !== expected.amount || (checkout.requestId && expected.requestId && checkout.requestId !== expected.requestId)) {
+    return null
+  }
+  return checkout.paidAmount ?? null
 }
 
 /**

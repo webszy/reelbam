@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import type { TemplateGenerationOptions, TemplateInputField } from '~~/shared/templates'
+import { formatProductPrice } from '~~/shared/billing-catalog'
+import { singleGenerationOffer, type TemplateGenerationOptions, type TemplateInputField, type TemplatePricing } from '~~/shared/templates'
 
-defineProps<{ fields: readonly TemplateInputField[], options: TemplateGenerationOptions }>()
+const props = defineProps<{ fields: readonly TemplateInputField[], options: TemplateGenerationOptions, pricing: TemplatePricing }>()
+const singleOffer = computed(() => singleGenerationOffer(props.pricing))
 </script>
 
 <template>
@@ -11,7 +13,8 @@ defineProps<{ fields: readonly TemplateInputField[], options: TemplateGeneration
       <span class="tpl-btn-note">Not open yet</span>
     </button>
     <p id="generator-availability" class="tpl-availability" role="status">
-      Video generation is not open yet. This button only checks the fields. It does not create a video or use credits.
+      {{ pricing.creditCost }} Credits<span v-if="singleOffer"> or {{ formatProductPrice(singleOffer) }}</span> per video.
+      Generation is not open yet. This button checks your fields without using credits.
     </p>
   </TemplatePromptForm>
 </template>

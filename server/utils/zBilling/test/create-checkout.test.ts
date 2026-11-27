@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, it } from 'node:test'
+import '../../../../packages/data/test/webhook-globals.ts'
 import {
   buildCheckoutSuccessUrl,
   initiateCheckout,
+  loadCheckoutCatalog,
   resolveTrustedAppOrigin,
 } from '../application/create-checkout.ts'
 import {
@@ -15,14 +18,18 @@ import {
 } from '../../../services/billing-checkout.ts'
 import { CheckoutError } from '../../errors.ts'
 import type { Database } from '../../../database/client.ts'
-import type {
-  billingProducts} from '../../../database/schema/index.ts';
+import type { billingProducts } from '../../../database/schema/index.ts'
 import {
   billingOrders,
   billingPrices,
   productEntitlements,
 } from '../../../database/schema/index.ts'
 import type { LocalUser } from '../../../services/user-profile.ts'
+import { retrieveCreemPaidAmount } from '../providers/creem.ts'
+import { insertUser, openLedgerDatabase } from '../../../../packages/data/test/ledger-harness.ts'
+import { getAvailableCredits } from '../../../../packages/data/src/credits/spendable.ts'
+import { listCreditPacks } from '../../../../shared/billing-catalog.ts'
+import { computeCreemWebhookSignature, verifyAndNormalizeCreemWebhook } from '../application/handle-webhook.ts'
 
 function assertCheckoutError(fn: () => void, code: string) {
   try {
@@ -55,11 +62,11 @@ describe('parseIdempotencyKey', () => {
 })
 
 describe('parseCheckoutPriceCode', () => {
-  it('accepts the three enabled one-time credit packs', () => {
+  it('accepts the three historical codes for pending checkout replays', () => {
     const priceCodes = [
-      'credit_pack_50_usd',
-      'credit_pack_100_usd',
-      'credit_pack_300_usd',
+      'credit_pack_5_usd',
+      'credit_pack_10_usd',
+      'credit_pack_30_usd',
     ]
 
     for (const priceCode of priceCodes) {
@@ -147,8 +154,9 @@ describe('resolveExistingCheckoutOrder', () => {
       currency: 'USD',
       providerPaidAmount: null,
       refundVersion: 0,
-      productNameSnapshot: 'Starter (50 Credits)',
-      priceCodeSnapshot: 'credit_pack_50_usd',
+      productNameSnapshot: '5 Credits',
+      productSnapshot: null,
+      priceCodeSnapshot: 'credit_pack_5_usd',
       entitlementSnapshot: [],
       provider: 'creem',
       providerCheckoutId: null,
@@ -172,7 +180,7 @@ describe('resolveExistingCheckoutOrder', () => {
         providerCheckoutUrl: 'https://checkout.creem.io/ch_1',
         providerCheckoutId: 'ch_1',
       }),
-      'credit_pack_50_usd',
+      'credit_pack_5_usd',
     )
     assert.equal(result.checkoutUrl, 'https://checkout.creem.io/ch_1')
   })
@@ -180,8 +188,8 @@ describe('resolveExistingCheckoutOrder', () => {
   it('returns IDEMPOTENCY_KEY_REUSED for a different price code', () => {
     assertCheckoutError(
       () => resolveExistingCheckoutOrder(
-        baseOrder({ priceCodeSnapshot: 'credit_pack_100_usd' }),
-        'credit_pack_50_usd',
+        baseOrder({ priceCodeSnapshot: 'credit_pack_10_usd' }),
+        'credit_pack_5_usd',
       ),
       'IDEMPOTENCY_KEY_REUSED',
     )
@@ -191,7 +199,7 @@ describe('resolveExistingCheckoutOrder', () => {
     assertCheckoutError(
       () => resolveExistingCheckoutOrder(
         baseOrder({ status: 'failed' }),
-        'credit_pack_50_usd',
+        'credit_pack_5_usd',
       ),
       'CHECKOUT_FAILED',
     )
@@ -201,7 +209,7 @@ describe('resolveExistingCheckoutOrder', () => {
     assertCheckoutError(
       () => resolveExistingCheckoutOrder(
         baseOrder({ failureCode: 'CHECKOUT_CREATION_UNKNOWN' }),
-        'credit_pack_50_usd',
+        'credit_pack_5_usd',
       ),
       'CHECKOUT_CREATION_UNKNOWN',
     )
@@ -211,7 +219,7 @@ describe('resolveExistingCheckoutOrder', () => {
     assertCheckoutError(
       () => resolveExistingCheckoutOrder(
         baseOrder({ status: 'pending', failureCode: null }),
-        'credit_pack_50_usd',
+        'credit_pack_5_usd',
       ),
       'CHECKOUT_IN_PROGRESS',
     )
@@ -243,10 +251,10 @@ interface FetchCall {
 
 const TEST_DATE = new Date('2026-08-07T00:00:00.000Z')
 const TEST_PRODUCT: ProductRow = {
-  id: 'product-credit-5',
-  code: 'credit_pack_50',
-  name: 'Starter (50 Credits)',
-  description: 'One-time credit pack',
+  id: 'product-starter',
+  code: 'credits_starter',
+  name: 'Starter',
+  description: null,
   productKind: 'credit_pack',
   active: true,
   metadata: null,
@@ -254,9 +262,9 @@ const TEST_PRODUCT: ProductRow = {
   updatedAt: TEST_DATE,
 }
 const TEST_PRICE: PriceRow = {
-  id: 'price-credit-5',
+  id: 'price-starter',
   productId: TEST_PRODUCT.id,
-  code: 'credit_pack_50_usd',
+  code: 'credits_starter',
   billingType: 'one_time',
   billingInterval: null,
   intervalCount: null,
@@ -329,6 +337,10 @@ class FakeSelectBuilder {
     return this
   }
 
+  orderBy() {
+    return this
+  }
+
   limit() {
     return Promise.resolve(this.execute())
   }
@@ -346,7 +358,7 @@ class FakeSelectBuilder {
     }
     if (this.source === billingPrices) {
       return [{
-        price: TEST_PRICE,
+        price: this.database.price,
         product: TEST_PRODUCT,
       }]
     }
@@ -433,6 +445,7 @@ class FakeUpdateBuilder {
 }
 
 class FakeCheckoutDatabase {
+  price: PriceRow = { ...TEST_PRICE }
   orders: BillingOrderRow[] = []
   skipCheckoutPersistence = false
 
@@ -493,6 +506,7 @@ function installCreemFetch(
     | 'without-order'
     | 'rejected'
     | 'unknown'
+    | 'wrong-product-price'
     | 'mismatch' = 'validated',
 ): FetchCall[] {
   const calls: FetchCall[] = []
@@ -508,6 +522,7 @@ function installCreemFetch(
         id: TEST_PRICE.providerProductId,
         status: 'active',
         billing_type: 'one_time',
+        price: checkoutOutcome === 'wrong-product-price' ? TEST_PRICE.amount + 1 : TEST_PRICE.amount,
         currency: 'USD',
         tax_mode: 'inclusive',
       }
@@ -606,12 +621,137 @@ function startCheckout(
     event: makeCheckoutEvent(environment),
     database: database.asDatabase(),
     localUser: TEST_USER,
-    priceCode: 'credit_pack_50_usd',
+    priceCode: 'credits_starter',
     idempotencyKey,
   })
 }
 
+describe('retrieveCreemPaidAmount', () => {
+  it('reads gross payment only from a matching paid checkout, order, currency and product', async () => {
+    installCreemFetch()
+    const expected = {
+      checkoutId: 'checkout-1', providerOrderId: 'order-1', orderStatus: 'paid', amount: 499,
+      currency: 'USD', providerProductId: 'test-starter', requestId: 'local-1',
+    }
+    const order = { id: 'order-1', status: 'paid', amount: 499, amount_paid: 499, currency: 'USD', product: 'test-starter' }
+    const detailed = { id: 'checkout-1', request_id: 'local-1', product: { id: 'test-starter' }, order }
+    for (const [response, gross] of [
+      [detailed, 499], [{ ...detailed, order: { ...order, amount_paid: 488 } }, 488],
+      [{ ...detailed, id: 'other-checkout' }, null], [{ ...detailed, request_id: 'other-request' }, null],
+      [{ ...detailed, order: { ...order, id: 'other-order' } }, null],
+      [{ ...detailed, order: { ...order, currency: 'EUR' } }, null],
+      [{ ...detailed, order: { ...order, amount_paid: undefined } }, null],
+      [{ ...detailed, order: { ...order, product: 'other-product' } }, null],
+    ] as const) {
+      testGlobals.$fetch!.raw = async (url, options) => {
+        assert.equal(url, 'https://test-api.creem.io/v1/checkouts')
+        assert.equal((options as { method: string }).method, 'GET')
+        assert.deepEqual((options as { query: unknown }).query, { checkout_id: expected.checkoutId })
+        return { status: 200, _data: response }
+      }
+      assert.equal(await retrieveCreemPaidAmount(makeCheckoutEvent(), expected), gross)
+    }
+  })
+})
+
 describe('initiateCheckout', () => {
+  it('accepts the original deployed pack name and rejects a different mapped product name', async (context) => {
+    const { database, sqlite, close } = openLedgerDatabase(':memory:')
+    context.after(close)
+    sqlite.exec(readFileSync(new URL('../../../../database/catalog.sql', import.meta.url), 'utf8'))
+    sqlite.exec("UPDATE billing_prices SET active = 1, provider_product_id = 'mapped-starter' WHERE code = 'credit_pack_50_usd'")
+    const rename = sqlite.prepare("UPDATE billing_products SET name = ? WHERE code = 'credit_pack_50'")
+    rename.run('Starter (50 Credits)')
+    for (const code of ['credits_starter', 'credit_pack_50_usd'] as const) {
+      const catalog = await loadCheckoutCatalog(database, code)
+      assert.equal(catalog.providerProductId, 'mapped-starter')
+      assert.equal(catalog.entitlementSnapshot[0]?.quantity, 50)
+    }
+    rename.run('Studio')
+    await assert.rejects(loadCheckoutCatalog(database, 'credits_starter'), { code: 'SERVICE_UNAVAILABLE' })
+  })
+
+  it('fulfills the original D1 order after the product price, mapping, credit quantity and validity change', async (context) => {
+    const { database, sqlite, close } = openLedgerDatabase(':memory:')
+    context.after(close)
+    sqlite.exec(readFileSync(new URL('../../../../database/catalog.sql', import.meta.url), 'utf8'))
+    const activate = sqlite.prepare('UPDATE billing_prices SET active = 1, provider_product_id = ? WHERE code = ?')
+    for (const pack of listCreditPacks()) {
+      await assert.rejects(loadCheckoutCatalog(database, pack.productKey), { code: 'SERVICE_UNAVAILABLE' })
+      activate.run(pack.productKey === 'credits_starter' ? TEST_PRICE.providerProductId : `test-${pack.productKey}`, pack.priceCode)
+      const catalog = await loadCheckoutCatalog(database, pack.productKey)
+      assert.equal(catalog.amount, pack.amount)
+      assert.equal(catalog.entitlementSnapshot[0]?.quantity, pack.credits)
+    }
+    await insertUser(database, TEST_USER.id, TEST_DATE)
+    installCreemFetch()
+    const command = { event: makeCheckoutEvent(), localUser: TEST_USER, database, idempotencyKey: 'sqlite-order' }
+    const checkout = await initiateCheckout({ ...command, priceCode: 'credit_pack_50_usd' })
+    const [order] = await database.select().from(billingOrders)
+    assert.ok(order?.productSnapshot)
+    sqlite.exec(`UPDATE billing_prices SET amount = 699, provider_product_id = 'changed-mapping' WHERE code = 'credit_pack_50_usd';
+      UPDATE product_entitlements SET quantity = 70, duration_days = 90 WHERE product_id = 'product_credit_pack_50';`)
+    await assert.rejects(loadCheckoutCatalog(database, 'credits_starter'), { code: 'SERVICE_UNAVAILABLE' })
+    assert.deepEqual(await initiateCheckout({ ...command, priceCode: 'credits_starter' }), checkout)
+    await assert.rejects(initiateCheckout({ ...command, priceCode: 'credits_creator' }), { code: 'IDEMPOTENCY_KEY_REUSED' })
+    const rawBody = JSON.stringify({
+      id: 'test-paid', eventType: 'checkout.completed', object: {
+        id: order.providerCheckoutId, request_id: order.id,
+        order: { id: 'test-settled-order', product: order.productSnapshot.providerProductId, status: 'paid', amount: 499, amount_paid: 499, currency: 'USD' },
+      },
+    })
+    const verified = await verifyAndNormalizeCreemWebhook({
+      rawBody, webhookSecret: 'test-signing-key', signatureHeader: await computeCreemWebhookSignature(rawBody, 'test-signing-key'),
+    })
+    assert.ok(verified.ok && verified.event.kind === 'checkout.completed')
+    const { applyCheckoutCompleted } = await import('../../../api/webhooks/creem.post.ts')
+    for (const providerEventId of ['delivery-1', 'delivery-2']) {
+      assert.deepEqual(await applyCheckoutCompleted(database, { ...verified.event, providerEventId }), { ok: true })
+    }
+    assert.equal(await getAvailableCredits(database, TEST_USER.id, new Date()), 50)
+    const grants = sqlite.prepare('SELECT granted_quantity, expires_at - effective_at AS validity_seconds FROM entitlement_grants').all()
+    assert.deepEqual(grants.map(row => ({ ...row })), [{ granted_quantity: 50, validity_seconds: 365 * 86400 }])
+    assert.equal(sqlite.prepare('SELECT count(*) AS entries FROM entitlement_transactions').get()?.entries, 1)
+    assert.equal(sqlite.prepare('SELECT provider_paid_amount FROM billing_orders').get()?.provider_paid_amount, 499)
+  })
+
+  it('requires a mapped, activated price before contacting Creem or writing an order', async () => {
+    for (const price of [{ providerProductId: null }, { providerProductId: ' ' }, { active: false }, { amount: 1 }]) {
+      const database = new FakeCheckoutDatabase()
+      Object.assign(database.price, price)
+      const calls = installCreemFetch()
+      await assert.rejects(startCheckout(database, 'unavailable'), { code: 'SERVICE_UNAVAILABLE' })
+      assert.equal(database.orders.length, 0)
+      assert.equal(calls.length, 0)
+    }
+  })
+
+  it('stops before creating an order or session if Creem charges a different unit price', async () => {
+    const database = new FakeCheckoutDatabase()
+    const calls = installCreemFetch('wrong-product-price')
+    await assert.rejects(startCheckout(database, 'price-drift'), { code: 'SERVICE_UNAVAILABLE' })
+    assert.equal(database.orders.length, 0)
+    assert.deepEqual(calls.map(call => call.options.method), ['GET'])
+  })
+
+  it('replays an existing legacy checkout but rejects a new legacy purchase', async () => {
+    const database = new FakeCheckoutDatabase()
+    const calls = installCreemFetch()
+    const command = {
+      event: makeCheckoutEvent(), localUser: TEST_USER, database: database.asDatabase(),
+      priceCode: 'credit_pack_5_usd', idempotencyKey: 'old-attempt',
+    } as const
+    await assert.rejects(initiateCheckout(command), { code: 'SERVICE_UNAVAILABLE' })
+    await startCheckout(database, 'old-attempt')
+    const stored = database.orders[0]!
+    stored.productSnapshot = null
+    stored.priceCodeSnapshot = command.priceCode
+    const callsBeforeReplay = calls.length
+    assert.deepEqual(await initiateCheckout(command), { checkoutUrl: stored.providerCheckoutUrl })
+    assert.equal(database.orders.length, 1)
+    assert.equal(calls.length, callsBeforeReplay)
+  })
+
   it('inserts a pending order, calls Creem once, and persists Checkout facts', async () => {
     const database = new FakeCheckoutDatabase()
     const calls = installCreemFetch()
@@ -630,6 +770,7 @@ describe('initiateCheckout', () => {
     assert.equal(order.status, 'pending')
     assert.equal(order.amount, 499)
     assert.equal(order.currency, 'USD')
+    assert.deepEqual(order.productSnapshot, { productType: 'credit_pack', productKey: 'credits_starter', providerProductId: TEST_PRICE.providerProductId })
     assert.equal(order.provider, 'creem')
     assert.equal(order.checkoutIdempotencyKey, 'purchase-1')
     assert.equal(order.providerCheckoutId, 'checkout-1')

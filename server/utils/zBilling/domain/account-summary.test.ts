@@ -202,6 +202,17 @@ describe('selectNextExpiry', () => {
 })
 
 describe('selectLatestPurchase', () => {
+  it('includes V1 pack snapshots after retirement and excludes template purchases', () => {
+    const pack = order({
+      priceCodeSnapshot: 'retired-pack', productSnapshot: { productType: 'credit_pack' },
+      entitlementSnapshot: [{ ...PACK_10, quantity: 100 }],
+    })
+    const single = order({ productSnapshot: { productType: 'single_generation' }, paidAt: NOW })
+    const result = selectLatestPurchase([single, pack], OWNER_ID)
+    assert.ok(result.ok)
+    assert.equal(result.purchase?.credits, 100)
+  })
+
   it('maps the newest paid Credit Pack from the immutable snapshot and local amount', () => {
     const result = selectLatestPurchase(
       [

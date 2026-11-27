@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useAuth } from '@clerk/nuxt/composables'
 import type { CheckoutResponse } from '~~/server/types/api'
-const props = defineProps<{ priceCode: string; describedBy?: string }>()
+import { CHECKOUT_CREDIT_PACK_CONTRACTS, type CreditPackKey } from '~~/shared/billing-catalog'
+const props = defineProps<{ productKey: CreditPackKey; describedBy?: string }>()
 const { isLoaded, isSignedIn, userId } = useAuth()
 const config = useRuntimeConfig()
 const { open } = useLoginModal()
@@ -13,11 +14,14 @@ async function checkout() {
   pending.value = true
   message.value = ''
   // Persist retries through navigation/network failure; the server binds this key to its owner and pack.
-  const storageKey = `checkout:${userId.value}:${props.priceCode}`
+  const prefix = `checkout:${userId.value}:`
+  let storageKey = prefix + CHECKOUT_CREDIT_PACK_CONTRACTS[props.productKey].priceCode
   try {
+    const alternateKey = prefix + props.productKey
+    if (!sessionStorage.getItem(storageKey) && sessionStorage.getItem(alternateKey)) storageKey = alternateKey
     let key = sessionStorage.getItem(storageKey)
     if (!key) { key = crypto.randomUUID(); sessionStorage.setItem(storageKey, key) }
-    const response = await $fetch<CheckoutResponse>('/api/billing/checkout', { method: 'POST', headers: { 'Idempotency-Key': key }, body: { priceCode: props.priceCode } })
+    const response = await $fetch<CheckoutResponse>('/api/billing/checkout', { method: 'POST', headers: { 'Idempotency-Key': key }, body: { productKey: props.productKey } })
     if (!response.success) throw new Error(response.code)
     sessionStorage.removeItem(storageKey)
     await navigateTo(response.data.checkoutUrl, { external: true })

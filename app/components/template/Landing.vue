@@ -21,7 +21,7 @@ const featureIcons = ['type', 'film', 'phone', 'clock', 'shield', 'spark'] as co
           </nav>
           <h1>{{ view.page.h1 }}</h1>
           <p class="tpl-lede">{{ view.page.subtitle }}</p>
-          <TemplateGeneratorForm :fields="view.template.inputFields" :options="view.template.generationOptions" />
+          <TemplateGeneratorForm :fields="view.template.inputFields" :options="view.template.generationOptions" :pricing="view.template.pricing" />
         </div>
         <div class="tpl-hero-side">
           <p class="tpl-chip tpl-chip-badge"><TemplateMark name="flame" class="tpl-icon" /> {{ view.page.badge }}</p>

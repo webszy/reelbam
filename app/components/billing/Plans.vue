@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { CHECKOUT_CREDIT_PACK_CONTRACTS, CREDIT_PACK_DISPLAY, type CreditPackPriceCode } from '~~/shared/billing-catalog'
+import { formatProductPrice, listCreditPacks } from '~~/shared/billing-catalog'
 
 const config = useRuntimeConfig()
-const purchasesUnavailable = !config.public.clerkConfigured || !config.public.creemPaymentEnabled
-
-const money = (amount: number, currency: string) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount / 100)
+const checkoutEnabled = config.public.clerkConfigured && config.public.creemPaymentEnabled
+const { data: availability } = await useFetch('/api/billing/credit-packs', { immediate: checkoutEnabled })
+const purchasable = computed(() => new Set(checkoutEnabled ? availability.value?.purchasable : []))
+const purchasesUnavailable = computed(() => purchasable.value.size === 0)
 
 /** Per-credit price from the live contract, shown to three decimals. */
 function unitPrice(amount: number, quantity: number, currency: string) {
@@ -20,31 +20,28 @@ function unitPrice(amount: number, quantity: number, currency: string) {
   return rounded ? `≈ ${shown}` : shown
 }
 
-const packs = (Object.keys(CHECKOUT_CREDIT_PACK_CONTRACTS) as CreditPackPriceCode[]).map((priceCode, index) => {
-  const contract = CHECKOUT_CREDIT_PACK_CONTRACTS[priceCode]
-  const { quantity, duration_days: durationDays } = contract.entitlement
+const packs = listCreditPacks().map((pack, index) => {
   return {
-    priceCode,
+    ...pack,
     index: String(index + 1).padStart(2, '0'),
-    ...CREDIT_PACK_DISPLAY[priceCode],
-    quantity,
-    price: money(contract.amount, contract.currency),
-    unitPrice: unitPrice(contract.amount, quantity, contract.currency),
+    price: formatProductPrice(pack),
+    unitPrice: unitPrice(pack.amount, pack.credits, pack.currency),
     benefits: [
       'Access to all published video templates',
       'Access to all available AI models',
       'Flexible credit usage',
       'Download generated videos',
       'Credits restored for technical failures',
-      `Valid for ${durationDays} days`,
+      `Valid for ${pack.validityDays} days`,
       'No automatic renewal',
     ],
   }
 })
 
-function describePack(priceCode: string) {
-  const details = `${priceCode}-name ${priceCode}-price`
-  return purchasesUnavailable ? `${details} pricing-availability` : details
+function describePack(pack: typeof packs[number]) {
+  const details = `${pack.priceCode}-name ${pack.priceCode}-price`
+  if (purchasesUnavailable.value) return `${details} pricing-availability`
+  return purchasable.value.has(pack.productKey) ? details : `${details} ${pack.priceCode}-unavailable`
 }
 </script>
 
@@ -73,13 +70,13 @@ function describePack(priceCode: string) {
           <h3 :id="`${pack.priceCode}-name`" class="pack-title">
             <span class="pack-index" aria-hidden="true">{{ pack.index }}</span>
             {{ pack.name }}
-            <span class="sr-only">, {{ pack.quantity }} credits</span>
+            <span class="sr-only">, {{ pack.credits }} credits</span>
           </h3>
           <p class="pack-tagline">{{ pack.tagline }}</p>
         </header>
 
         <p class="pack-amount">
-          <span class="pack-quantity">{{ pack.quantity }}</span>
+          <span class="pack-quantity">{{ pack.credits }}</span>
           <span class="pack-unit">credits</span>
         </p>
 
@@ -96,9 +93,11 @@ function describePack(priceCode: string) {
 
         <div class="pack-action">
           <BillingCheckoutButton
-            :price-code="pack.priceCode"
-            :described-by="describePack(pack.priceCode)"
+            :product-key="pack.productKey"
+            :available="purchasable.has(pack.productKey)"
+            :described-by="describePack(pack)"
           />
+          <p v-if="!purchasesUnavailable && !purchasable.has(pack.productKey)" :id="`${pack.priceCode}-unavailable`" class="packs-status">Purchases unavailable</p>
         </div>
 
         <div class="pack-benefits">

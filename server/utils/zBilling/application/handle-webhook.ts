@@ -19,6 +19,8 @@ export interface CreemCheckoutCompletedFacts {
   orderStatus: string
   amount: number | null
   currency: string | null
+  providerProductId?: string | null
+  paidAmount?: number | null
   /** Creem request_id — SaaS Starter local order id when checkout was created. */
   requestId: string | null
 }
@@ -160,7 +162,7 @@ function parseIsoCurrency(value: unknown): string | null {
   return currency.length === 3 ? currency : null
 }
 
-function parseOrderId(value: unknown): string | null {
+function providerObjectId(value: unknown): string | null {
   if (isNonEmptyString(value)) {
     return value.trim()
   }
@@ -209,10 +211,10 @@ function normalizeRefundCreatedObject(
     return { ok: false }
   }
 
-  const providerOrderId = parseOrderId(object.order)
-    ?? parseOrderId(object.order_id)
-    ?? (transaction ? parseOrderId(transaction.order) : null)
-    ?? (transaction ? parseOrderId(transaction.order_id) : null)
+  const providerOrderId = providerObjectId(object.order)
+    ?? providerObjectId(object.order_id)
+    ?? (transaction ? providerObjectId(transaction.order) : null)
+    ?? (transaction ? providerObjectId(transaction.order_id) : null)
   if (!providerOrderId) {
     return { ok: false }
   }
@@ -275,10 +277,10 @@ function normalizeDisputeCreatedObject(
       ? object.transaction_id.trim()
       : null
 
-  const providerOrderId = parseOrderId(object.order)
-    ?? parseOrderId(object.order_id)
-    ?? (transaction ? parseOrderId(transaction.order) : null)
-    ?? (transaction ? parseOrderId(transaction.order_id) : null)
+  const providerOrderId = providerObjectId(object.order)
+    ?? providerObjectId(object.order_id)
+    ?? (transaction ? providerObjectId(transaction.order) : null)
+    ?? (transaction ? providerObjectId(transaction.order_id) : null)
   if (!providerOrderId) {
     return { ok: false }
   }
@@ -402,50 +404,8 @@ export async function verifyAndNormalizeCreemWebhook(input: {
     }
   }
 
-  const object = record.object
-  if (!object || typeof object !== 'object' || Array.isArray(object)) {
-    return { ok: false, reason: 'incomplete_completed_event' }
-  }
-
-  const checkout = object as Record<string, unknown>
-  const checkoutId = checkout.id
-  if (!isNonEmptyString(checkoutId)) {
-    return { ok: false, reason: 'incomplete_completed_event' }
-  }
-
-  const order = checkout.order
-  if (!order || typeof order !== 'object' || Array.isArray(order)) {
-    return { ok: false, reason: 'incomplete_completed_event' }
-  }
-
-  const orderRecord = order as Record<string, unknown>
-  const providerOrderId = orderRecord.id
-  const orderStatus = orderRecord.status
-
-  if (!isNonEmptyString(providerOrderId) || !isNonEmptyString(orderStatus)) {
-    return { ok: false, reason: 'incomplete_completed_event' }
-  }
-
-  // Documented completed checkout carries a paid order.
-  if (orderStatus.trim().toLowerCase() !== 'paid') {
-    return { ok: false, reason: 'incomplete_completed_event' }
-  }
-
-  const amount = typeof orderRecord.amount === 'number'
-    && Number.isFinite(orderRecord.amount)
-    && Number.isInteger(orderRecord.amount)
-    && orderRecord.amount > 0
-    ? orderRecord.amount
-    : null
-
-  const currency = isNonEmptyString(orderRecord.currency)
-    ? orderRecord.currency.trim().toUpperCase()
-    : null
-
-  const requestId = isNonEmptyString(checkout.request_id)
-    ? checkout.request_id.trim()
-    : null
-
+  const checkout = readPaidCheckout(record.object)
+  if (!checkout) return { ok: false, reason: 'incomplete_completed_event' }
   return {
     ok: true,
     event: {
@@ -453,14 +413,29 @@ export async function verifyAndNormalizeCreemWebhook(input: {
       providerEventId: providerEventId.trim(),
       eventType: 'checkout.completed',
       payloadHash,
-      checkout: {
-        checkoutId: checkoutId.trim(),
-        providerOrderId: providerOrderId.trim(),
-        orderStatus: orderStatus.trim().toLowerCase(),
-        amount,
-        currency,
-        requestId,
-      },
+      checkout,
     },
+  }
+}
+
+export function readPaidCheckout(checkout: unknown): CreemCheckoutCompletedFacts | null {
+  if (!isRecord(checkout) || !isNonEmptyString(checkout.id) || !isRecord(checkout.order)) return null
+  const order = checkout.order
+  if (!isNonEmptyString(order.id) || !isNonEmptyString(order.status) || order.status.trim().toLowerCase() !== 'paid') return null
+  const orderProduct = providerObjectId(order.product)
+  const checkoutProduct = providerObjectId(checkout.product)
+  if (orderProduct && checkoutProduct && orderProduct !== checkoutProduct) return null
+  const paid = order.amount_paid
+  if (paid != null && !(typeof paid === 'number' && Number.isSafeInteger(paid) && paid >= 0)) return null
+
+  return {
+    checkoutId: checkout.id.trim(),
+    providerOrderId: order.id.trim(),
+    orderStatus: 'paid',
+    amount: isPositiveInteger(order.amount) ? order.amount : null,
+    currency: parseIsoCurrency(order.currency),
+    providerProductId: orderProduct ?? checkoutProduct,
+    paidAmount: paid ?? null,
+    requestId: isNonEmptyString(checkout.request_id) ? checkout.request_id.trim() : null,
   }
 }

@@ -7,7 +7,7 @@ import {
   text,
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core'
-import type { EntitlementSnapshot } from './billing-values.ts'
+import type { EntitlementSnapshot, OrderProductSnapshot } from './billing-values.ts'
 import {
   billingDisputeStatuses,
   billingIntervals,
@@ -91,7 +91,7 @@ export const billingProducts = sqliteTable(
     uniqueIndex('billing_products_code_unique').on(table.code),
     check(
       'billing_products_product_kind_check',
-      sql`${table.productKind} in ('credit_pack', 'subscription')`,
+      sql`${table.productKind} in ('credit_pack', 'single_generation', 'subscription')`,
     ),
   ],
 )
@@ -415,6 +415,7 @@ export const billingOrders = sqliteTable(
     /** Incremented for every applied refund to serialize cumulative refund math. */
     refundVersion: integer('refund_version').notNull().default(0),
     productNameSnapshot: text('product_name_snapshot').notNull(),
+    productSnapshot: text('product_snapshot', { mode: 'json' }).$type<OrderProductSnapshot>(),
     priceCodeSnapshot: text('price_code_snapshot').notNull(),
     entitlementSnapshot: text('entitlement_snapshot', {
       mode: 'json',

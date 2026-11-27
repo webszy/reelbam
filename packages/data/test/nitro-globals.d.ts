@@ -2,6 +2,7 @@
  * These use the same H3 API types as Nitro, without loading .nuxt or the app. */
 export {}
 declare global {
+  const $fetch: typeof import('ofetch').$fetch
   const getRequestURL: typeof import('h3').getRequestURL
   const defineEventHandler: typeof import('h3').defineEventHandler
   const setResponseHeader: typeof import('h3').setResponseHeader

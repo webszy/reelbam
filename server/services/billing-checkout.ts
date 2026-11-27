@@ -5,10 +5,11 @@
  */
 
 import {
-  CHECKOUT_ENABLED_PRICE_CODES,
-  type CheckoutEnabledPriceCode,
+  billingPriceCodes,
+  type BillingPriceCode,
 } from '../types/billing'
 import { CheckoutError, AppError } from '../utils/errors'
+import { matchesCreditPackCode } from '../../shared/billing-catalog'
 
 const IDEMPOTENCY_KEY_PATTERN = /^[\x21-\x7E]{1,128}$/
 
@@ -29,23 +30,15 @@ export function parseIdempotencyKey(raw: string | undefined): string {
   return raw
 }
 
-function isCheckoutEnabledPriceCode(
-  value: unknown,
-): value is CheckoutEnabledPriceCode {
-  return typeof value === 'string'
-    && CHECKOUT_ENABLED_PRICE_CODES.some(priceCode => priceCode === value)
-}
-
-export function parseCheckoutPriceCode(body: unknown): CheckoutEnabledPriceCode {
+export function parseCheckoutPriceCode(body: unknown): BillingPriceCode {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new AppError('INTERNAL_ERROR')
   }
 
-  const priceCode = (body as { priceCode?: unknown }).priceCode
-  if (!isCheckoutEnabledPriceCode(priceCode)) {
-    // Unsupported / inactive price — fail closed without creating an order.
+  const { productKey, priceCode } = body as { productKey?: unknown, priceCode?: unknown }
+  const code = billingPriceCodes.find(key => key === (productKey === undefined ? priceCode : productKey))
+  if (!code || (priceCode !== undefined && !matchesCreditPackCode(code, priceCode))) {
     throw new AppError('SERVICE_UNAVAILABLE')
   }
-
-  return priceCode
+  return code
 }

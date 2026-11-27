@@ -150,7 +150,7 @@ function templatePage(template: PublicTemplate): TemplatePage {
     },
     faq: {
       title: 'Questions, answered',
-      body: 'Generation is closed on this page. This form does not show a per-video credit cost.',
+      body: 'The form shows the Credit cost for this template. Checking your inputs is free.',
       items: [
         { q: `What is ${template.title}?`, a: `${template.title} is a Reelbam template. ${template.description}` },
         { q: 'Do I upload a photo?', a: 'No. The public inputs are text fields defined for this template.' },

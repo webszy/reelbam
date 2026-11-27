@@ -1,10 +1,11 @@
 <script setup lang="ts">
-defineProps<{ priceCode: string; describedBy?: string }>()
+import type { CreditPackKey } from '~~/shared/billing-catalog'
+defineProps<{ productKey: CreditPackKey; describedBy?: string; available: boolean }>()
 const config = useRuntimeConfig()
 </script>
 <template>
-  <ClientOnly v-if="config.public.clerkConfigured">
-    <BillingClerkCheckoutButton :price-code="priceCode" :described-by="describedBy" />
+  <ClientOnly v-if="available && config.public.clerkConfigured">
+    <BillingClerkCheckoutButton :product-key="productKey" :described-by="describedBy" />
     <template #fallback>
       <UButton disabled :aria-describedby="describedBy" aria-busy="true">Loading…</UButton>
     </template>
