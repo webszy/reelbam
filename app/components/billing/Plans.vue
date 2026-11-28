@@ -280,6 +280,9 @@ function describePack(pack: typeof packs[number]) {
   font: 420 clamp(56px, 5.4vw, 80px)/.9 var(--pricing-sans);
   letter-spacing: -.07em;
   font-variant-numeric: tabular-nums;
+  /* Extend the gradient over the last digit while keeping the unit in place. */
+  padding-inline-end: .07em;
+  margin-inline-end: -.07em;
   background: linear-gradient(180deg, #fff 30%, color-mix(in srgb, var(--accent) 55%, #fff));
   -webkit-background-clip: text;
   background-clip: text;

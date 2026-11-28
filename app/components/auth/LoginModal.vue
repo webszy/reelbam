@@ -1,9 +1,22 @@
 <script setup lang="ts">
-const { isOpen, returnTo, close, resume } = useLoginModal()
-onMounted(resume)
+import { useAuth } from '@clerk/nuxt/composables'
+
+const { isOpen, isLoginPage, currentDestination, close, restore, syncSession } = useLoginModal()
+const router = useRouter()
+const auth = import.meta.client && useRuntimeConfig().public.clerkConfigured ? useAuth() : null
+
+onMounted(() => {
+  restore()
+  watch(
+    [router.currentRoute, () => auth?.isLoaded.value ?? true, () => auth?.isSignedIn.value === true],
+    ([, loaded, signedIn]) => syncSession(loaded, signedIn),
+    { immediate: true },
+  )
+})
 </script>
 <template>
   <UModal
+    v-if="!isLoginPage"
     :open="isOpen"
     title="Sign in to ReelBam"
     scrollable
@@ -15,7 +28,11 @@ onMounted(resume)
   >
     <template #content>
       <div class="sign-in-surface relative min-h-13 min-w-13">
-        <AuthLoginPanel :destination="returnTo" />
+        <AuthLoginPanel :destination="currentDestination" />
+        <div class="sign-in-loading grid min-h-40 w-96 max-w-full place-items-center rounded-xl bg-white" role="status">
+          <span class="size-7 rounded-full border-2 border-slate-200 border-t-slate-700 motion-safe:animate-spin" aria-hidden="true" />
+          <span class="sr-only">Loading sign in…</span>
+        </div>
         <button
           type="button"
           aria-label="Close sign in"
@@ -35,7 +52,13 @@ onMounted(resume)
   max-width: 100%;
 }
 
-.sign-in-surface > :deep(p[role="status"]) {
+/* Clerk mounts the form after its auth state is ready. */
+.sign-in-surface:has(form, .cl-cardBox:not(:empty), .notice, [role="alert"]:not(:empty)) > .sign-in-loading,
+.sign-in-surface > :deep(p[role="status"]:not(.notice)) {
+  display: none;
+}
+
+.sign-in-surface > :deep(p.notice) {
   padding: 1rem 3.5rem 1rem 1rem;
   border-radius: 0.75rem;
   background: white;
