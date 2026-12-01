@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto'
+import { eq, sql } from 'drizzle-orm'
+import { videoGenerations } from '../schema/video.ts'
 import type { JsonObject, RouteSnapshot } from '@reelbam/video-contracts/internal'
 import { ProviderError } from '../../../video-core/src/provider.ts'
-import type { ProviderAdapter, ProviderCost, ProviderSubmission } from '../../../video-core/src/provider.ts'
+import type { GenerationOutput, ProviderAdapter, ProviderCost, ProviderSubmission } from '../../../video-core/src/provider.ts'
 import type { ProviderRegistry } from '../../../video-core/src/providers/registry.ts'
+import type { ProviderAssets } from '../../../video-core/src/mappers.ts'
 import type { GenerationEvent } from '../../../video-core/src/state-machine.ts'
 import type { Database } from '../client.ts'
 import { videoReturnOperationKey } from '../credits/contract.ts'
@@ -15,13 +18,14 @@ import {
   generationCheckpoint, insertOutputAndSucceed, openAttempt, outboxInsert, outputObjectStatement,
   providerCostInsert, queueNextAttempt, releaseAttemptStatement, reserveAttemptWork,
   retireObsoleteOutbox, settlementEvidenceUpdate, unknownAttemptStatement, type Lease,
-  startStorageStatement,
+  startStorageStatement, attemptObservation,
 } from './durable.ts'
 import {
-  assessDeadLetter, DEFAULT_LIMITS, finalOutputKey, MAX_OUTPUT_BYTES, parseVideoQueueMessage,
+  assessDeadLetter, DEFAULT_LIMITS, finalOutputKey, tempOutputKey, MAX_OUTPUT_BYTES, parseVideoQueueMessage,
   type VideoLimits, type VideoObjectStore, type VideoOutboxEventType, type VideoQueueMessage,
 } from './protocol.ts'
-import { readAttempts, readCosts, readGeneration, readInflightOutbox, readLastOutbox, readOutbox } from './rows.ts'
+import { readAsset, readAssetByKey, readAttempts, readCosts, readGeneration, readInflightOutbox, readLastOutbox, readOutbox } from './rows.ts'
+import { OutputPersistenceError, verifyRemoteObject, type OutputPersistenceContext } from './output.ts'
 
 type GenerationRow = NonNullable<Awaited<ReturnType<typeof readGeneration>>>
 type AttemptRow = Awaited<ReturnType<typeof readAttempts>>[number]
@@ -36,6 +40,7 @@ export interface VideoEngineDeps {
   readonly environment: 'test' | 'development' | 'production'
   readonly fixture: { readonly fixtureId: string, readonly bytes: Uint8Array, readonly contentType: string, readonly contentHash: string }
   readonly limits?: Partial<VideoLimits>
+  readonly authorizeInput?: (generation: GenerationRow, now: Date) => Promise<ProviderAssets | null>
 }
 
 const RETRYABLE_REJECTION = new Set(['rate_limited', 'provider_unavailable', 'provider_timeout'])
@@ -62,7 +67,11 @@ export async function handleVideoMessage(
     return moveNeedsReview(deps, generation, 'deadline_unconfirmed')
   }
   if (generation.status === 'storing' && storageExpired(deps, generation, latest, now)) {
-    return moveNeedsReview(deps, generation, 'storage_deadline_exceeded')
+    if (latest?.leaseUntil && latest.leaseUntil > now) return source === 'maintenance' ? 'ack' : 'retry'
+    // Remote storage gets one object reconciliation in the queue consumer, even after its deadline.
+    if (!latest || !remoteDescriptor(latest)) {
+      return moveNeedsReview(deps, generation, 'storage_deadline_exceeded')
+    }
   }
   if (source === 'maintenance') return 'ack'
 
@@ -130,9 +139,22 @@ async function submitStep(deps: VideoEngineDeps, generation: GenerationRow, atte
   if (!adapter) return moveNeedsReview(deps, generation, 'provider_adapter_missing', attempt, lease)
   const now = nowOf(deps)
   if (now >= generation.deadlineAt) return moveNeedsReview(deps, generation, 'deadline_unconfirmed', attempt, lease)
+  let assets: ProviderAssets | null = null
+  if (generation.routeSnapshot.execution) {
+    try { assets = await deps.authorizeInput?.(generation, now) ?? null }
+    catch (error) {
+      if (error instanceof ProviderError && error.code === 'invalid_input') return persistRejected(deps, generation, attempt, lease, error.code)
+      throw error
+    }
+    if (!assets) return persistRejected(deps, generation, attempt, lease, 'generation_disabled')
+  }
   const started = await commitVideoBatch(deps.database, [
     checkpoint(deps, generation, attempt, lease, now),
     dispatchStartedStatement(deps.database, { attemptId: attempt.id, lease, submissionKey: attempt.submitKey, now }),
+    ...(generation.estimatedCostMicros && generation.routeSnapshot.execution ? [providerCostInsert(deps.database, {
+      id: `cost_${attempt.id}_estimated`, attemptId: attempt.id, providerId: attempt.providerId, now,
+      costKind: 'estimated', amountMicros: generation.estimatedCostMicros, currency: 'USD', source: generation.routeSnapshot.execution.costRule.version,
+    })] : []),
   ])
   if (started === 'conflict') return 'retry'
   const held = (await readAttempts(deps.database, generation.id)).find(row => row.id === attempt!.id)
@@ -140,7 +162,7 @@ async function submitStep(deps: VideoEngineDeps, generation: GenerationRow, atte
   const submission = submissionFor(generation.routeSnapshot, attempt.submitKey, now.getTime())
   let result
   try {
-    result = await adapter.submit(submission)
+    result = await adapter.submit(assets ? { ...submission, assets } : submission)
   }
   catch (error) {
     // Unexpected interruption leaves dispatch_started durable for takeover; never resubmit.
@@ -168,6 +190,7 @@ async function persistAccepted(
       ...advanceInput(generation, attempt, lease, now),
       event: generation.status === 'submitting' ? 'submission_accepted' : 'recovered_accepted',
     }),
+    ...(typeof metadata.status === 'string' ? [observePhase(deps, generation.id, metadata.status, now)] : []),
     completeEventStatement(deps.database, generation.id, 'start_submission', now),
     ...nextEvent(deps, generation, attempt, 'poll_status', now, 0),
     releaseAttemptStatement(deps.database, attempt.id, lease, now),
@@ -204,7 +227,7 @@ async function persistUnknown(
 }
 
 async function persistRejected(deps: VideoEngineDeps, generation: GenerationRow, attempt: AttemptRow, lease: Lease, code: string): Promise<Outcome> {
-  if (RETRYABLE_REJECTION.has(code) && attempt.attemptNumber < limits(deps).maxSubmitAttempts) {
+  if (!generation.routeSnapshot.execution && RETRYABLE_REJECTION.has(code) && attempt.attemptNumber < limits(deps).maxSubmitAttempts) {
     return requeueAbsent(deps, generation, attempt, lease)
   }
   // A projected rejection is an authoritative absence, not a second Submit.
@@ -284,22 +307,42 @@ async function pollStep(deps: VideoEngineDeps, generation: GenerationRow, attemp
   }
   catch (error) {
     if (!(error instanceof ProviderError)) throw error
-    return reschedule(deps, generation, attempt, lease, 'poll_status', count + 1, 'poll_call_failed')
+    if (error.code === 'provider_result_expired' && attempt.recoveryMetadata?.lastPollError === error.code) {
+      await recordCost(deps, attempt, { kind: 'unknown' }, nowOf(deps))
+      return moveNeedsReview(deps, generation, error.code, attempt, lease)
+    }
+    return reschedule(deps, generation, attempt, lease, 'poll_status', count + 1, 'poll_call_failed', undefined, error.code)
   }
-  if (status.state === 'pending') return reschedule(deps, generation, attempt, lease, 'poll_status', count + 1, 'provider_pending')
+  if (status.state === 'pending') return reschedule(deps, generation, attempt, lease, 'poll_status', count + 1, 'provider_pending', status.phase)
   await recordCost(deps, attempt, status.cost, nowOf(deps))
-  if (status.state === 'failed') return settleFailure(deps, generation, attempt, lease, 'provider_failed', status.failure.code, attempt.providerRequestId)
-  if (status.output.kind === 'remote') return moveNeedsReview(deps, generation, 'remote_output_unsupported', attempt, lease)
-  if (status.output.fixtureId !== deps.fixture.fixtureId) return moveNeedsReview(deps, generation, 'fixture_mismatch', attempt, lease)
+  if (status.state === 'failed') {
+    if (status.failure.code === 'invalid_result') return moveNeedsReview(deps, generation, 'invalid_result', attempt, lease)
+    return settleFailure(deps, generation, attempt, lease, 'provider_failed', status.failure.code, attempt.providerRequestId)
+  }
+  if (status.output.kind === 'fixture' && (generation.routeSnapshot.execution || status.output.fixtureId !== deps.fixture.fixtureId)) {
+    return moveNeedsReview(deps, generation, 'fixture_mismatch', attempt, lease)
+  }
   const now = nowOf(deps)
   const result = await commitVideoBatch(deps.database, [
-    startStorageStatement(deps.database, attempt.id, lease, now),
+    startStorageStatement(deps.database, attempt.id, lease, now, status.output.kind === 'remote' ? status.output : undefined, status.inferenceSeconds,
+      status.output.kind === 'remote' ? remoteDestination(deps, generation, attempt) : undefined),
+    ...(status.output.kind === 'remote' ? [observePhase(deps, generation.id, 'COMPLETED', now)] : []),
     generationAdvanceStatement(deps.database, { ...advanceInput(generation, attempt, lease, now), event: 'provider_completed' }),
     completeEventStatement(deps.database, generation.id, 'poll_status', now),
     ...nextEvent(deps, generation, attempt, 'store_output', now, 0),
     releaseAttemptStatement(deps.database, attempt.id, lease, now),
   ])
   return result === 'ok' ? 'ack' : 'retry'
+}
+
+function remoteDestination(deps: VideoEngineDeps, generation: GenerationRow, attempt: AttemptRow) {
+  return { assetId: 'asset_' + generation.id + '_' + attempt.id, key: finalOutputKey(deps.environment, generation.id, attempt.id, 'remote') }
+}
+
+function remoteDescriptor(attempt: AttemptRow): GenerationOutput | null {
+  const value = attempt.recoveryMetadata?.remoteOutput
+  return value && typeof value === 'object' && 'kind' in value && value.kind === 'remote' && typeof value.url === 'string'
+    ? value as GenerationOutput : null
 }
 
 async function storeStep(deps: VideoEngineDeps, generation: GenerationRow, attempt: AttemptRow | null, lease: Lease): Promise<Outcome> {
@@ -312,29 +355,90 @@ async function storeStep(deps: VideoEngineDeps, generation: GenerationRow, attem
     attemptId: attempt.id, outboxId: outbox.id, lease, now: nowOf(deps),
   }))) return 'retry'
   const count = metaNumber(attempt.recoveryMetadata, 'storageCount') ?? 0
-  if (count >= limits(deps).maxStorageAttempts) return moveNeedsReview(deps, generation, 'storage_budget_exhausted', attempt, lease)
-  if (!(await reserveWork(deps, generation, attempt, lease, 'storageCount', count, limits(deps).maxStorageAttempts))) return 'retry'
+  const policy = limits(deps)
+  const destination = remoteDestination(deps, generation, attempt)
   const metadata = providerMetadata(attempt.recoveryMetadata)
-  const hash = createHash('sha256').update(deps.fixture.bytes).digest('hex')
-  if (metadata?.fixtureId !== deps.fixture.fixtureId || deps.fixture.contentType !== 'video/mp4'
-    || deps.fixture.bytes.byteLength === 0 || deps.fixture.bytes.byteLength > MAX_OUTPUT_BYTES
-    || hash !== deps.fixture.contentHash) {
-    return settleFailure(deps, generation, attempt, lease, 'storage_irrecoverable', 'storage_validation_failed', attempt.providerRequestId)
-  }
-  const key = finalOutputKey(deps.environment, generation.id, attempt.id, hash)
+  let remote = remoteDescriptor(attempt)
+  const fields = { generationId: generation.id, providerId: attempt.providerId, providerModelId: generation.routeSnapshot.providerModelId,
+    providerRequestId: attempt.providerRequestId }
+  let hash: string
+  let byteSize: number
+  let key: string
+  let reserved = false
   try {
-    const existing = await deps.store.head(key)
+    const headStarted = Date.now()
+    const expired = storageExpired(deps, generation, attempt, nowOf(deps))
+    const existing = remote && (count > 0 || expired) ? await deps.store.head(destination.key) : null
     if (!existing) {
-      await deps.store.put(key, deps.fixture.bytes, 'video/mp4', hash)
+      if (expired) return moveNeedsReview(deps, generation, 'storage_deadline_exceeded', attempt, lease)
+      if (count >= policy.maxStorageAttempts) return moveNeedsReview(deps, generation,
+        metaString(attempt.recoveryMetadata, 'lastStorageError') ?? 'storage_budget_exhausted', attempt, lease)
+      if (!(await reserveWork(deps, generation, attempt, lease, 'storageCount', count, policy.maxStorageAttempts))) return 'retry'
+      reserved = true
     }
-    const head = existing ?? await deps.store.head(key)
-    if (!head || head.byteSize !== deps.fixture.bytes.byteLength || head.contentType !== 'video/mp4' || head.contentHash !== hash) {
-      return moveNeedsReview(deps, generation, 'storage_object_mismatch', attempt, lease)
+    if (remote) {
+      key = destination.key
+      const context: OutputPersistenceContext = { ...fields, assetId: destination.assetId, userId: generation.userId, objectKey: key,
+        tempKey: tempOutputKey(deps.environment, generation.id, attempt.id, lease.token), maximumFileSize: policy.maximumFileSize,
+        downloadTimeoutMs: policy.downloadTimeoutMs, maxRedirects: policy.maxRedirects, expectedHash: metaString(attempt.recoveryMetadata, 'contentHash') }
+      if ((context.expectedHash && attempt.recoveryMetadata?.outputKey !== key)
+        || (attempt.recoveryMetadata?.outputKey && attempt.recoveryMetadata.outputKey !== key)
+        || (attempt.recoveryMetadata?.outputAssetId && attempt.recoveryMetadata.outputAssetId !== context.assetId)) {
+        throw new OutputPersistenceError('storage_object_mismatch')
+      }
+      let saved
+      if (existing) {
+        saved = { ...verifyRemoteObject(existing, context, remote.fileSize), recovered: true, downloadDurationMs: 0, storageDurationMs: Date.now() - headStarted }
+      }
+      else {
+        const adapter = adapterFor(deps, generation.routeSnapshot)
+        if (!deps.store.persistRemote || !adapter?.trustedMediaUrl) return moveNeedsReview(deps, generation, 'storage_unavailable', attempt, lease)
+        if (count > 0 && metadata) {
+          const handle = { jobId: attempt.providerRequestId, providerId: attempt.providerId, metadata,
+            providerModelId: context.providerModelId, adapterVersion: generation.routeSnapshot.adapterVersion }
+          const refreshed = await adapter.getStatus(handle, generation.routeSnapshot).catch(() => null)
+          if (refreshed?.state === 'completed' && refreshed.output.kind === 'remote') {
+            remote = refreshed.output
+            const saved = await commitVideoBatch(deps.database, [attemptObservation(deps.database, attempt.id, lease, nowOf(deps), 'remoteOutput', remote)])
+            if (saved === 'conflict') return 'retry'
+          }
+        }
+        saved = await deps.store.persistRemote(context, remote, adapter.trustedMediaUrl)
+      }
+      hash = saved.contentHash
+      byteSize = saved.byteSize
+      console.info(JSON.stringify({ event: 'video_output_persisted', ...fields, outputPersistenceAttempt: existing ? count : count + 1,
+        storageResult: saved.recovered ? 'recovered' : 'created', downloadDurationMs: saved.downloadDurationMs,
+        storageDurationMs: saved.storageDurationMs, outputBytes: byteSize }))
+    }
+    else {
+      hash = createHash('sha256').update(deps.fixture.bytes).digest('hex')
+      byteSize = deps.fixture.bytes.byteLength
+      if (generation.routeSnapshot.execution) return moveNeedsReview(deps, generation, 'output_descriptor_missing', attempt, lease)
+      if (metadata?.fixtureId !== deps.fixture.fixtureId || deps.fixture.contentType !== 'video/mp4'
+        || !byteSize || byteSize > MAX_OUTPUT_BYTES || hash !== deps.fixture.contentHash) {
+        return settleFailure(deps, generation, attempt, lease, 'storage_irrecoverable', 'storage_validation_failed', attempt.providerRequestId)
+      }
+      key = finalOutputKey(deps.environment, generation.id, attempt.id, hash)
+      const existing = await deps.store.head(key)
+      if (!existing) await deps.store.put(key, deps.fixture.bytes, 'video/mp4', hash)
+      const head = existing ?? await deps.store.head(key)
+      if (!head || head.byteSize !== byteSize || head.contentType !== 'video/mp4' || head.contentHash !== hash) {
+        return moveNeedsReview(deps, generation, 'storage_object_mismatch', attempt, lease)
+      }
     }
   }
-  catch {
-    if (count + 1 >= limits(deps).maxStorageAttempts) return moveNeedsReview(deps, generation, 'storage_budget_exhausted', attempt, lease)
-    return reschedule(deps, generation, attempt, lease, 'store_output', count + 1)
+  catch (error) {
+    const code = error instanceof OutputPersistenceError ? error.code : 'storage_unavailable'
+    console.warn(JSON.stringify({ event: 'video_output_failed', ...fields, storageResult: 'failed',
+      outputPersistenceAttempt: reserved ? count + 1 : count, errorCode: code,
+      ...(error instanceof OutputPersistenceError ? error.metrics : {}) }))
+    // Even a failed final PUT reply can hide a committed object. The next delivery may HEAD it, but cannot download again.
+    if (code === 'storage_object_mismatch' || count >= policy.maxStorageAttempts || (!remote && count + 1 >= policy.maxStorageAttempts)) {
+      return moveNeedsReview(deps, generation, remote ? code : 'storage_budget_exhausted', attempt, lease)
+    }
+    if (!reserved && !(await reserveWork(deps, generation, attempt, lease, 'storageCount', count, policy.maxStorageAttempts))) return 'retry'
+    return reschedule(deps, generation, attempt, lease, 'store_output', count + 1, undefined, undefined, code)
   }
   // The object is immutable and recoverable. A failed D1 commit never triggers another Submit.
   const now = nowOf(deps)
@@ -345,10 +449,21 @@ async function storeStep(deps: VideoEngineDeps, generation: GenerationRow, attem
   if (remembered === 'conflict') return 'retry'
   const stored = await insertOutputAndSucceed(deps.database, {
     userId: generation.userId, generationId: generation.id, expectedVersion: generation.statusVersion,
-    attemptId: attempt.id, outboxId: outbox.id, lease, assetId: 'asset_' + generation.id + '_' + attempt.id,
-    objectKey: key, contentType: 'video/mp4', byteSize: deps.fixture.bytes.byteLength, contentHash: hash, now: nowOf(deps),
+    attemptId: attempt.id, outboxId: outbox.id, lease, assetId: destination.assetId,
+    objectKey: key, contentType: 'video/mp4', byteSize, contentHash: hash, now: nowOf(deps),
   })
-  return stored === 'ok' ? 'ack' : 'retry'
+  if (stored === 'ok') {
+    console.info(JSON.stringify({ event: 'generation_completed', task_id: generation.id, template_slug: generation.templateSlug,
+      environment: deps.environment, test_mode: true }))
+    console.info(JSON.stringify({ event: 'video_task_succeeded', ...fields, outputBytes: byteSize,
+      totalTaskDurationMs: now.getTime() - generation.createdAt.getTime() }))
+    return 'ack'
+  }
+  const asset = await readAsset(deps.database, destination.assetId) ?? await readAssetByKey(deps.database, key)
+  if (asset && (asset.id !== destination.assetId || asset.userId !== generation.userId || asset.objectKey !== key || asset.status !== 'available'
+    || asset.kind !== 'output_video' || asset.contentHash !== hash || asset.byteSize !== byteSize || asset.contentType !== 'video/mp4'
+    || (asset.expiresAt && asset.expiresAt <= now))) return moveNeedsReview(deps, generation, 'storage_asset_mismatch', attempt, lease)
+  return 'retry'
 }
 
 async function settleFailure(
@@ -367,6 +482,8 @@ async function settleFailure(
     ...(providerRequestId ? { providerRequestId } : {}), composeBefore: before,
   })
   if (result.ok) {
+    if (!result.replay) console.info(JSON.stringify({ event: 'generation_failed', task_id: generation.id, template_slug: generation.templateSlug,
+      environment: deps.environment, test_mode: true }))
     await retireObsoleteOutbox(deps.database, generation.id, nowOf(deps))
     return 'ack'
   }
@@ -453,17 +570,26 @@ function nextEvent(deps: VideoEngineDeps, generation: GenerationRow, attempt: At
 
 async function reschedule(
   deps: VideoEngineDeps, generation: GenerationRow, attempt: AttemptRow, lease: Lease,
-  type: 'poll_status' | 'store_output', count: number, event?: GenerationEvent,
+  type: 'poll_status' | 'store_output', count: number, event?: GenerationEvent, phase?: string, errorCode?: string,
 ): Promise<Outcome> {
   const now = nowOf(deps)
-  const delay = Math.min(300, limits(deps).pollDelaySeconds * 2 ** Math.min(count - 1, 8))
+  const delay = Math.min(type === 'poll_status' ? limits(deps).pollMaxDelaySeconds : 300, limits(deps).pollDelaySeconds * 2 ** Math.min(count - 1, 8))
   const result = await commitVideoBatch(deps.database, [
     generationAdvanceStatement(deps.database, { ...advanceInput(generation, attempt, lease, now),
       event: event ?? (type === 'store_output' ? 'storage_call_failed' : 'recovery_unavailable') }),
+    ...(phase ? [observePhase(deps, generation.id, phase, now)] : []),
+    ...((errorCode || phase) ? [attemptObservation(deps.database, attempt.id, lease, now,
+      type === 'poll_status' ? 'lastPollError' : 'lastStorageError', errorCode ?? null)] : []),
     ...nextEvent(deps, generation, attempt, type, now, delay),
     releaseAttemptStatement(deps.database, attempt.id, lease, now),
   ])
   return result === 'ok' ? 'ack' : 'retry'
+}
+
+function observePhase(deps: VideoEngineDeps, id: string, phase: string, now: Date) {
+  return deps.database.update(videoGenerations).set({ providerPhase: phase,
+    ...(phase === 'IN_PROGRESS' ? { startedAt: sql`coalesce(started_at, ${Math.floor(now.getTime() / 1000)})` } : {}),
+  }).where(eq(videoGenerations.id, id))
 }
 
 async function reserveWork(
@@ -496,8 +622,11 @@ function advanceInput(generation: GenerationRow, attempt: AttemptRow, lease: Lea
     expectedVersion: generation.statusVersion, attemptId: attempt.id, lease, now }
 }
 function adapterFor(deps: VideoEngineDeps, snapshot: RouteSnapshot): ProviderAdapter | null {
-  if (deps.environment === 'production') return null
-  try { return deps.providers.forSnapshot(snapshot) } catch { return null }
+  try {
+    const adapter = deps.providers.forSnapshot(snapshot)
+    return deps.environment === 'production' && adapter.submissionIdempotency === 'deterministic_mock' ? null : adapter
+  }
+  catch { return null }
 }
 function submissionFor(snapshot: RouteSnapshot, submissionKey: string, submittedAtMs: number): ProviderSubmission {
   return { snapshot, submissionKey, submittedAtMs }

@@ -14,6 +14,7 @@ const props = withDefaults(defineProps<{
   user?: GeneratorUserContext
   hasReadyImage: boolean
   state: GeneratorLifecycleState
+  closed?: boolean
   busy?: boolean
 }>(), {
   user: undefined,
@@ -32,7 +33,7 @@ const formattedPrice = computed(() => props.singlePrice ? formatSinglePrice(prop
 const singleAvailable = computed(() => !!props.singlePrice && props.singlePrice.available !== false)
 
 const userCredits = computed(() =>
-  props.user?.isAuthenticated ? Math.max(0, props.user.availableCredits ?? 0) : null,
+  props.user?.isAuthenticated ? props.user.availableCredits : null,
 )
 
 const hasSufficientCredits = computed(() =>
@@ -43,18 +44,19 @@ const hasSufficientCredits = computed(() =>
 )
 
 const secondaryTitle = computed(() =>
-  !props.user || hasSufficientCredits.value ? 'Generate with credits' : 'Buy credits',
+  props.closed || !props.user || hasSufficientCredits.value ? 'Generate with credits' : 'Buy credits',
 )
 
 const secondaryBalanceText = computed(() => {
   if (!props.user) return 'Per video'
-  if (!props.user.isAuthenticated || userCredits.value === null) {
+  if (!props.user.isAuthenticated) {
     return 'Sign in to view balance'
   }
+  if (userCredits.value === null) return 'Balance unavailable'
   return `Balance: ${userCredits.value} ${userCredits.value === 1 ? 'Credit' : 'Credits'}`
 })
 
-const inputLocked = computed(() => !props.user || !props.hasReadyImage || props.busy)
+const inputLocked = computed(() => props.closed || !props.user || !props.hasReadyImage || props.busy)
 
 function handleSinglePurchase() {
   if (!props.user || inputLocked.value || !singleAvailable.value) return
@@ -80,7 +82,7 @@ function handleCreditsAction() {
 </script>
 
 <template>
-  <section class="actions-section" :class="{ 'quotes-only': !user }" aria-label="Generation actions">
+  <section class="actions-section" :class="{ 'quotes-only': closed || !user }" aria-label="Generation actions">
     <div class="step-row">
       <span class="step-title">
         <span class="step-badge">02</span>
@@ -117,7 +119,7 @@ function handleCreditsAction() {
           <span class="btn-label">Generate once</span>
           <span class="btn-amount">{{ singleAvailable ? formattedPrice : 'Unavailable' }}</span>
         </span>
-        <span class="btn-helper">One-time payment</span>
+        <span class="btn-helper">{{ closed ? 'Purchases closed' : 'One-time payment' }}</span>
       </button>
 
       <!-- Secondary Button: Generate with credits (or Buy credits when insufficient) -->
@@ -136,8 +138,8 @@ function handleCreditsAction() {
     </div>
 
     <p class="supporting-copy" :class="{ 'is-prompt': !hasReadyImage }">
-      <template v-if="!user">
-        Video generation is coming soon. You can preview your photo here for free.
+      <template v-if="closed || !user">
+        Generation is currently available to authorized testers.
       </template>
       <template v-else-if="!hasReadyImage">
         Upload a valid image in Step 01 to enable video generation.
@@ -346,6 +348,13 @@ function handleCreditsAction() {
 .quotes-only .action-btn:disabled .btn-helper {
   color: var(--subtle);
 }
+
+.quotes-only .action-btn--primary:disabled {
+  background: var(--brand-accent, #f86a24);
+  border-color: var(--brand-accent, #f86a24);
+  color: #101110;
+}
+.quotes-only .action-btn--primary:disabled :is(.btn-amount, .btn-helper) { color: #101110; }
 
 .action-btn:focus-visible {
   outline: 2px solid var(--ember, #ff7653);

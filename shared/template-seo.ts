@@ -13,8 +13,8 @@ function isoDuration(seconds: number): string {
   return `PT${rounded}S`
 }
 
-export function isQualifiedVideoSample(sample: TemplateSample): boolean {
-  if (!sample.videoUrl.startsWith('/') && !sample.videoUrl.startsWith('https://')) return false
+export function isQualifiedVideoSample(sample: TemplateSample): sample is TemplateSample & { videoUrl: string } {
+  if (!sample.videoUrl || (!sample.videoUrl.startsWith('/') && !sample.videoUrl.startsWith('https://'))) return false
   if (!sample.posterUrl.startsWith('/') && !sample.posterUrl.startsWith('https://')) return false
   if (!sample.label.trim() || !sample.description.trim() || !sample.credit.trim()) return false
   if (sample.durationSeconds === undefined || !Number.isFinite(sample.durationSeconds) || sample.durationSeconds <= 0) return false

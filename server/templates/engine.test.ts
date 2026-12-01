@@ -1,35 +1,30 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
-import type { CreateGenerationCommand } from '../services/video/create-generation.ts'
-import { createLocalMockRegistries } from '../../packages/video-core/src/development-catalog.ts'
-import { ProviderRouter } from '../../packages/video-core/src/router.ts'
+import { falModelRegistry, STANDARD_I2V } from '../../packages/video-core/src/fal-catalog.ts'
+import { FalProviderAdapter } from '../../packages/video-core/src/providers/fal.ts'
 import { ProviderRegistry } from '../../packages/video-core/src/providers/registry.ts'
-import type { ProviderAdapter } from '../../packages/video-core/src/provider.ts'
 import { validateGenerationInput } from '../../packages/video-core/src/validation.ts'
+import { estimateSnapshotCost } from '../../packages/video-core/src/pricing.ts'
 import { validateTemplateRegistry } from '../../packages/template-core/src/registry.ts'
-import { canonicalizeGenerationInput, hashCanonicalInput, parseCreditQuoteSnapshot } from '../../packages/data/src/credits/contract.ts'
-import { getAvailableCredits } from '../../packages/data/src/credits/spendable.ts'
-import { insertGrant, insertGrantTransaction, insertUser, openLedgerDatabase } from '../../packages/data/test/ledger-harness.ts'
-import { DEMO_TEMPLATES, listPublishedTemplates } from '../../shared/templates.ts'
+import { parseCreditQuoteSnapshot } from '../../packages/data/src/credits/contract.ts'
+import { DEMO_TEMPLATES, listShowcaseTemplates } from '../../shared/templates.ts'
 import type { TemplatePricing } from '../../shared/templates.ts'
-import { localMockRegistries } from '../../workers/video-worker/src/catalog.ts'
 import { errorCode } from '../../packages/template-core/test/fixtures.ts'
 import { createServerTemplateRegistry, getServerTemplateGenerationAvailability, resolvePublicTemplateGeneration, type ServerTemplateCatalog } from './engine.ts'
 import { getPrivateTemplateConfig, listPrivateTemplateConfigs, renderPrivatePrompt } from './private.ts'
-import { prepareTextToVideo } from './text-to-video.ts'
 
 function context(environment = 'test') {
-  const { models, providers } = createLocalMockRegistries('test', { nowMs: () => 1000 })
-  return { environment, modelRegistry: models, providerRegistry: providers }
+  return { environment, allowPreview: true, modelRegistry: falModelRegistry(), providerRegistry: new ProviderRegistry([new FalProviderAdapter()]),
+    owner: { userId: 'owner', image: { id: 'img_photo', userId: 'owner', byteSize: 1024, contentType: 'image/jpeg', width: 720, height: 1280 } } }
 }
 
-const userInputs = { character: 'A courier', action: 'Walking through the rain' }
+const userInputs = { imageAssetId: 'img_photo' }
 
 test('adapter preserves catalog publication status and original private prompts', () => {
   const registry = createServerTemplateRegistry()
   const definitions = registry.listDefinitions()
-  assert.deepEqual(definitions.map(item => item.slug), ['night-walk'])
+  assert.deepEqual(definitions.map(item => item.slug).sort(), ['cinematic-portrait', 'night-walk'])
   assert.equal(definitions.length, listPrivateTemplateConfigs().length)
   validateTemplateRegistry(definitions, context())
   for (const definition of definitions) {
@@ -38,28 +33,29 @@ test('adapter preserves catalog publication status and original private prompts'
     assert.equal(definition.status, template.status)
     assert.equal(definition.slug, template.slug)
     assert.equal(definition.promptTemplate, getPrivateTemplateConfig(template.slug)?.prompt)
-    assert.equal(definition.defaultParameters.resolution, '720p')
-    assert.equal(definition.modelId, 'unassigned')
-    assert.equal(definition.version, 1)
+    assert.equal(definition.defaultParameters.resolution, 'model-default')
+    assert.equal(definition.providerModelId, STANDARD_I2V)
+    assert.equal(definition.version, getPrivateTemplateConfig(template.slug)?.templateVersion)
   }
 })
 
-for (const template of listPublishedTemplates()) {
-  test(`${template.slug} maps to valid 6 s / 9:16 GenerationInput in development and test`, () => {
+for (const template of DEMO_TEMPLATES) {
+  test(`${template.slug} maps one image to a 5 s GenerationInput in development and test`, () => {
     for (const environment of ['development', 'test']) {
       const result = resolvePublicTemplateGeneration({ ...context(environment), templateId: template.id, userInputs })
       assert.deepEqual(validateGenerationInput(result.generationInput), result.generationInput)
-      assert.deepEqual(result.generationInput.parameters, { durationSeconds: 6, resolution: '720p', aspectRatio: '9:16' })
+      assert.deepEqual(result.generationInput.parameters, { durationSeconds: 5, resolution: 'model-default' })
       assert.equal(result.templateSnapshot.templateId, template.id)
       assert.equal(result.templateSnapshot.templateSlug, template.slug)
-      assert.equal(result.routeSnapshot.providerId, 'mock-local')
+      assert.equal(result.routeSnapshot.providerId, 'fal')
+      assert.equal(result.generationInput.mode, 'image-to-video')
       assert.deepEqual(getServerTemplateGenerationAvailability({ ...context(environment), slug: template.slug }), { generatable: true })
     }
   })
 }
 
 test('draft, archived and unknown public identities are rejected', () => {
-  const [template] = listPublishedTemplates()
+  const [template] = listShowcaseTemplates()
   assert.ok(template)
   for (const status of ['draft', 'archived'] as const) {
     const catalog: ServerTemplateCatalog = { publicTemplates: [{ ...template, status }] }
@@ -85,6 +81,14 @@ test('adapter rejects missing and duplicate private configurations', () => {
   assert.deepEqual(getServerTemplateGenerationAvailability({ ...context(), slug: 'night-walk' }, { privateConfigs: [] }), { generatable: false, reason: 'invalid_template' })
 })
 
+test('server catalog rejects a missing provider model and extra execution steps before compiling', () => {
+  const config = listPrivateTemplateConfigs()[0]!
+  for (const invalid of [{ ...config, providerModelId: '' }, { ...config, steps: [STANDARD_I2V] },
+    { ...config, workflow: {} }, { ...config, providerModelIds: [STANDARD_I2V] }]) {
+    assert.throws(() => createServerTemplateRegistry({ privateConfigs: [invalid] }), errorCode('invalid_template'))
+  }
+})
+
 test('adapter rejects public/private template ID mismatches', () => {
   const privateConfigs = listPrivateTemplateConfigs().map((config, index) => index === 0 ? { ...config, templateId: 'wrong-id' } : config)
   assert.throws(() => createServerTemplateRegistry({ privateConfigs }), errorCode('invalid_template'))
@@ -100,18 +104,16 @@ test('adapter rejects an invalid private template version', () => {
   assert.throws(() => createServerTemplateRegistry({ privateConfigs }), errorCode('invalid_template'))
 })
 
-test('all production templates fail with generation_unavailable even with offline registries injected', () => {
-  for (const template of listPublishedTemplates()) {
-    assert.throws(() => resolvePublicTemplateGeneration({ ...context('production'), slug: template.slug, userInputs }), errorCode('generation_unavailable'))
-    assert.deepEqual(getServerTemplateGenerationAvailability({ ...context('production'), slug: template.slug }), { generatable: false, reason: 'generation_unavailable' })
-    assert.deepEqual(prepareTextToVideo(template.slug), { available: false, reason: 'generation_not_open' })
-  }
+test('preview execution requires an authorized resolver context and a registered provider', () => {
+  const command = { ...context('production'), slug: 'night-walk', userInputs }
+  assert.throws(() => resolvePublicTemplateGeneration({ ...command, allowPreview: false }), errorCode('template_not_published'))
+  assert.throws(() => resolvePublicTemplateGeneration({ ...command, providerRegistry: new ProviderRegistry([]) }), errorCode('generation_unavailable'))
 })
 
 test('private helper shares strict compiler/validator rules and rejects prototype property lookup', () => {
   assert.throws(() => renderPrivatePrompt('night-walk', { character: 'Courier' }), errorCode('invalid_inputs'))
   assert.throws(() => renderPrivatePrompt('night-walk', { ...userInputs, extra: 'bad' }), errorCode('invalid_inputs'))
-  assert.match(renderPrivatePrompt('night-walk', userInputs)!, /Action: Walking through the rain\. Detail: \./)
+  assert.match(renderPrivatePrompt('night-walk', userInputs)!, /Animate the supplied photograph/)
   assert.equal(renderPrivatePrompt('neon-night', userInputs), undefined)
   assert.equal(getPrivateTemplateConfig('constructor'), undefined)
   assert.equal(getPrivateTemplateConfig('__proto__'), undefined)
@@ -119,27 +121,63 @@ test('private helper shares strict compiler/validator rules and rejects prototyp
 })
 
 test('server resolver rejects client attempts to override trusted generation parameters', () => {
-  assert.throws(() => resolvePublicTemplateGeneration({ ...context(), slug: 'night-walk', userInputs: { ...userInputs, resolution: '1080p' } }), errorCode('invalid_inputs'))
+  for (const key of ['providerId', 'modelId', 'providerModelId', 'endpointId', 'mode', 'privatePrompt', 'prompt', 'params', 'duration',
+    'durationSeconds', 'resolution', 'safetySettings', 'enable_safety_checker', 'creditCost', 'estimatedCost', 'image_url']) {
+    assert.throws(() => resolvePublicTemplateGeneration({ ...context(), slug: 'night-walk', userInputs: { ...userInputs, [key]: 'override' } }), errorCode('invalid_inputs'))
+  }
+})
+
+test('Kling generation defaults, private template parameters and the safety constraint resolve before pricing', () => {
+  const template = listPrivateTemplateConfigs()[0]!
+  const publicTemplates = DEMO_TEMPLATES.filter(item => item.id === template.templateId)
+  const command = { ...context(), slug: template.slug, userInputs }
+  const base = resolvePublicTemplateGeneration(command, { publicTemplates, privateConfigs: [{ ...template, defaultParameters: {} }] })
+  assert.deepEqual(base.generationInput.parameters, { durationSeconds: 5, resolution: 'model-default' })
+  const privateParams = { cfg_scale: 0.7 }
+  const revised = resolvePublicTemplateGeneration(command, { publicTemplates, privateConfigs: [{ ...template, defaultParameters: { durationSeconds: 10 }, privateParams }] })
+  privateParams.cfg_scale = 0.2
+  assert.equal(revised.routeSnapshot.modelParams?.cfg_scale, 0.7)
+  assert.ok(Object.isFrozen(revised.routeSnapshot.modelParams))
+  assert.equal(revised.templateSnapshot.resolvedParameters.durationSeconds, 10)
+  assert.equal(estimateSnapshotCost(revised.routeSnapshot), 420000)
+  assert.equal(estimateSnapshotCost(base.routeSnapshot), 210000)
+  assert.throws(() => resolvePublicTemplateGeneration(command, {
+    publicTemplates, privateConfigs: [{ ...template, privateParams: { enable_safety_checker: false } }],
+  }), errorCode('generation_unavailable'))
+})
+
+test('single-image resolution requires matching verified ownership and enforces template and model size limits', () => {
+  const command = { ...context(), slug: 'night-walk', userInputs }
+  for (const owner of [{ ...command.owner, userId: 'other' }, { ...command.owner, image: null },
+    { ...command.owner, image: { ...command.owner.image, id: 'img_other' } }]) {
+    assert.throws(() => resolvePublicTemplateGeneration({ ...command, owner }), errorCode('asset_unavailable'))
+  }
+  const config = listPrivateTemplateConfigs()[0]!
+  assert.throws(() => resolvePublicTemplateGeneration(command, { publicTemplates: DEMO_TEMPLATES.filter(item => item.id === config.templateId),
+    privateConfigs: [{ ...config, imageLimits: { maxSide: 1024 } }] }),
+    errorCode('generation_unavailable'))
+  assert.throws(() => resolvePublicTemplateGeneration({ ...command, owner: { ...command.owner, image: { ...command.owner.image, width: 299 } } }),
+    errorCode('generation_unavailable'))
 })
 
 test('credit costs and single-use offers are independently resolved from each template and frozen at quote time', () => {
-  const command = { ...context(), slug: 'night-walk', userInputs: { ...userInputs, character: ' A courier ' } }
-  const template = listPublishedTemplates().find(item => item.slug === command.slug)!
+  const command = { ...context(), slug: 'night-walk', userInputs }
+  const template = listShowcaseTemplates().find(item => item.slug === command.slug)!
   function quote(pricing: TemplatePricing) {
     const publicTemplates = DEMO_TEMPLATES.map(item => item === template ? { ...item, pricing } : item)
     return resolvePublicTemplateGeneration(command, { publicTemplates })
   }
   const initial = quote(template.pricing)
-  const revised = quote({ revision: 2, creditCost: 17, singleGeneration: { enabled: true, productKey: 'generation_399' } })
+  const revised = quote({ revision: 3, creditCost: 17, singleGeneration: { enabled: true, productKey: 'generation_399' } })
   assert.deepEqual(parseCreditQuoteSnapshot(revised.creditQuote), {
-    schemaVersion: 1, unit: 'credit', creditAmount: 17, pricingRuleRevision: 2, pricingRuleId: template.id,
+    schemaVersion: 1, unit: 'credit', creditAmount: 17, pricingRuleRevision: 3, pricingRuleId: template.id,
   })
   assert.deepEqual(revised.singleGenerationQuote, {
     productKey: 'generation_399', amount: 399, currency: 'USD',
     generation: { ...revised.templateSnapshot, successfulGenerations: 1 },
   })
-  assert.equal(revised.singleGenerationQuote?.generation.normalizedInputs.character, 'A courier')
-  assert.equal(revised.singleGenerationQuote?.generation.resolvedParameters.resolution, '720p')
+  assert.equal(revised.singleGenerationQuote?.generation.normalizedInputs.imageAssetId, 'img_photo')
+  assert.equal(revised.singleGenerationQuote?.generation.resolvedParameters.resolution, 'model-default')
   assert.ok(Object.isFrozen(revised.singleGenerationQuote?.generation))
   assert.equal(initial.creditQuote.creditAmount, 13)
   assert.equal(initial.singleGenerationQuote?.amount, 199)
@@ -149,55 +187,15 @@ test('credit costs and single-use offers are independently resolved from each te
   assert.throws(() => quote({ ...template.pricing, creditCost: 0.5 }), errorCode('invalid_template'))
 })
 
-test('Night Walk full integration validates service input and routing with zero submit, network, task or credit effects', async (t) => {
-  const db = openLedgerDatabase(':memory:')
-  const now = new Date('2026-11-01T00:00:00Z')
-  try {
-    await insertUser(db.database, 'template-user', now)
-    await insertGrant(db.database, { id: 'template-grant', userId: 'template-user', sourceType: 'promotion', sourceId: 'template-test', granted: 10, remaining: 10, now })
-    await insertGrantTransaction(db.database, { id: 'template-initial', userId: 'template-user', grantId: 'template-grant', quantity: 10, sourceType: 'promotion', sourceId: 'template-test', idempotencyKey: 'template-initial', now })
-    const before = db.sqlite.prepare('SELECT total_changes() AS changes').get()
-    db.sqlite.exec('PRAGMA query_only = ON')
-    const calls = { submit: 0, poll: 0, network: 0 }
-    t.mock.method(globalThis, 'fetch', () => { calls.network += 1; throw new Error('Network is forbidden during template resolution') })
-    const guarded: ProviderAdapter = {
-      id: 'mock-local', adapterVersion: 'mock-v1', submissionIdempotency: 'deterministic_mock',
-      async submit() { calls.submit += 1; throw new Error('Submit is forbidden during template resolution') },
-      async getStatus() { calls.poll += 1; throw new Error('Polling is forbidden during template resolution') },
-    }
-    const deps = { ...context(), providerRegistry: new ProviderRegistry([guarded]) }
-    const result = resolvePublicTemplateGeneration({ ...deps, slug: 'night-walk', userInputs: { ...userInputs, character: ' A courier ', details: 'Rain on wet asphalt' } })
-    const serviceInput: CreateGenerationCommand['input'] = result.generationInput
-    assert.deepEqual(validateGenerationInput(serviceInput), result.generationInput)
-    assert.equal(canonicalizeGenerationInput(result.generationInput).length > 0, true)
-    assert.equal(hashCanonicalInput(result.generationInput).length, 64)
-    assert.deepEqual(new ProviderRouter(deps.modelRegistry, deps.providerRegistry).select(serviceInput), result.routeSnapshot)
-    assert.equal(result.generationInput.prompt, 'internal-template-prompt night-walk. Quiet neon street, wet pavement, slow walk. Subject: A courier. Action: Walking through the rain. Detail: Rain on wet asphalt. No readable text. No logos.')
-    assert.deepEqual(result.templateSnapshot.normalizedInputs, { character: 'A courier', action: 'Walking through the rain', details: 'Rain on wet asphalt' })
-    assert.equal(result.templateSnapshot.templateVersion, 1)
-    assert.deepEqual(result.routeSnapshot.model, { id: 'mock-motion', revision: 2 })
-    assert.equal(result.routeSnapshot.providerId, 'mock-local')
-    assert.equal(result.routeSnapshot.providerModelId, 'mock-motion')
-    assert.equal(result.routeSnapshot.adapterVersion, 'mock-v1')
-    assert.deepEqual(calls, { submit: 0, poll: 0, network: 0 })
-    assert.equal(await getAvailableCredits(db.database, 'template-user', now), 10)
-    assert.deepEqual(db.sqlite.prepare('SELECT total_changes() AS changes').get(), before)
-    for (const table of ['video_generations', 'video_attempts', 'video_outbox', 'video_credit_operations']) {
-      assert.equal(db.sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n, 0)
-    }
-    assert.equal(db.sqlite.prepare('SELECT count(*) AS n FROM entitlement_transactions').get()?.n, 1)
-    assert.equal('prompt' in result.templateSnapshot, false)
-    assert.doesNotMatch(JSON.stringify(listPublishedTemplates()) + JSON.stringify(prepareTextToVideo('night-walk')), /internal-template-prompt|promptTemplate|offlineModelIds/)
-  }
-  finally { db.close() }
-})
-
-test('Worker and template server consume one shared local model and route definition', () => {
-  const server = createLocalMockRegistries('test', { nowMs: () => 1000 })
-  const worker = localMockRegistries('test', { nowMs: () => 1000 })
-  const result = resolvePublicTemplateGeneration({ ...context(), slug: 'night-walk', userInputs })
-  assert.deepEqual(server.models.listModels(), worker.models.listModels())
-  assert.deepEqual(new ProviderRouter(worker.models, worker.providers).select(result.generationInput), result.routeSnapshot)
+test('resolving a test quote never sends a provider request and freezes the private execution snapshot', (t) => {
+  const network = t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected provider call') })
+  const resolved = resolvePublicTemplateGeneration({ ...context(), slug: 'night-walk', userInputs })
+  assert.equal(resolved.routeSnapshot.input, resolved.generationInput)
+  assert.ok(Object.isFrozen(resolved.routeSnapshot.execution?.costRule))
+  assert.equal(resolved.routeSnapshot.execution?.costRule.unitPriceMicros, 42_000)
+  assert.equal(resolved.templateSnapshot.templateVersion, 2)
+  assert.equal(network.mock.callCount(), 0)
+  assert.doesNotMatch(JSON.stringify(listShowcaseTemplates()), /Animate the supplied photograph|fal-ai\/kling|cfg_scale/)
 })
 
 test('Template Core imports only its own modules, contracts and Video Core', () => {

@@ -8,10 +8,14 @@
   "preview_urls": false,
   "observability": {
     "enabled": true,
-    "traces": { "enabled": true, "head_sampling_rate": 0.01 }
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": false }
   },
   "vars": {
-    "APP_ENVIRONMENT": "development"
+    "APP_ENVIRONMENT": "development",
+    "ENABLE_REAL_VIDEO_GENERATION": "false",
+    "GENERATION_TEST_ONLY": "true",
+    "GENERATION_ENABLE_PRO": "false"
   },
   "d1_databases": [
     {
@@ -49,5 +53,31 @@
   },
   "triggers": {
     "crons": ["*/1 * * * *"]
+  },
+  "env": {
+    "preview": {
+      "name": "reelbam-video-preview",
+      "vars": {
+        "APP_ENVIRONMENT": "production",
+        "ENABLE_REAL_VIDEO_GENERATION": "false",
+        "GENERATION_TEST_ONLY": "true",
+        "GENERATION_TEST_USER_IDS": "",
+        "GENERATION_ENABLE_PRO": "false",
+        "GENERATION_MAX_TASK_COST_MICROS": "210000",
+        "VIDEO_INPUT_ORIGIN": "https://reelbam-preview.cycceme.workers.dev",
+        "VIDEO_QUEUE_NAME": "reelbam-video-preview-jobs",
+        "VIDEO_DLQ_NAME": "reelbam-video-preview-dlq"
+      },
+      "d1_databases": [{ "binding": "DB", "database_name": "reelbam-preview", "database_id": "3d6eed70-2669-40ca-aaa1-01b327226cfc", "migrations_dir": "../../drizzle" }],
+      "r2_buckets": [{ "binding": "VIDEO_BUCKET", "bucket_name": "reelbam-video-preview" }],
+      "queues": {
+        "producers": [{ "binding": "VIDEO_QUEUE", "queue": "reelbam-video-preview-jobs" }],
+        "consumers": [
+          { "queue": "reelbam-video-preview-jobs", "max_batch_size": 5, "max_batch_timeout": 1, "max_retries": 3, "dead_letter_queue": "reelbam-video-preview-dlq" },
+          { "queue": "reelbam-video-preview-dlq", "max_batch_size": 5, "max_retries": 1 }
+        ]
+      },
+      "triggers": { "crons": ["*/1 * * * *"] }
+    }
   }
 }

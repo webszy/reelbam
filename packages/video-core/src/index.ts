@@ -1,13 +1,18 @@
 export { ModelRegistry } from './model-registry.ts'
+export { MapperRegistry } from './mappers.ts'
+export type { AssetUrlResolver, MappingContext, ModelInputMapper, ModelOutputMapper, ProviderAssets } from './mappers.ts'
 export { ProviderRouter, RoutingError } from './router.ts'
 export { ProviderRegistry } from './providers/registry.ts'
+export { generationCatalog } from './catalog.ts'
+export { FalProviderAdapter } from './providers/fal.ts'
+export { estimateCost, resolveRetail } from './pricing.ts'
 export { createMockProvider } from './providers/mock.ts'
 export { createLocalMockRegistries, LOCAL_MOCK_MODEL, LOCAL_MOCK_ROUTE } from './development-catalog.ts'
 export type { MockProviderConfig, MockScenario } from './providers/mock.ts'
 export { ProviderError } from './provider.ts'
 export type {
   ProviderAdapter, ProviderCost, ProviderDependencies, ProviderErrorCode, ProviderFailure,
-  ProviderOutput, ProviderStatus, ProviderSubmission, RecoveryResult, SubmitResult, CancelResult, Clock,
+  GenerationOutput, ProviderOutput, ProviderStatus, ProviderSubmission, RecoveryResult, SubmitResult, CancelResult, Clock,
 } from './provider.ts'
 export { InvalidTransitionError, isTerminal, transitionGeneration } from './state-machine.ts'
 export type { GenerationEvent } from './state-machine.ts'

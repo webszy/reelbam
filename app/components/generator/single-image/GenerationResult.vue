@@ -23,7 +23,7 @@ const emit = defineEmits<{
 }>()
 
 const outputSpecText = computed(() =>
-  `${props.result.aspectRatio} · ${formatCompactSeconds(props.result.durationSeconds)} · ${props.result.resolution || props.template.resolution}`,
+  [props.result.durationSeconds ? formatCompactSeconds(props.result.durationSeconds) : null, props.result.resolution || props.result.aspectRatio].filter(Boolean).join(' · '),
 )
 </script>
 
@@ -33,13 +33,13 @@ const outputSpecText = computed(() =>
       <div class="complete-head">
         <span class="complete-badge">
           <UIcon name="i-lucide-check" class="check-icon" aria-hidden="true" />
-          <span>Video ready</span>
+          <span>Your reel is ready.</span>
         </span>
-        <span class="complete-spec">{{ outputSpecText }}</span>
+        <span v-if="outputSpecText" class="complete-spec">{{ outputSpecText }}</span>
       </div>
 
       <p class="complete-note">
-        Your generated video is playing in the preview frame. Download your MP4 or start a new creation.
+        Play your video, download the MP4, or start a new creation.
       </p>
 
       <div v-if="selectedImage" class="source-summary">
@@ -53,7 +53,7 @@ const outputSpecText = computed(() =>
       <!-- Primary Download Action -->
       <a
         class="download-btn"
-        :href="result.videoUrl"
+        :href="result.videoUrl.startsWith('/api/video/assets/') ? `${result.videoUrl}?download=1` : result.videoUrl"
         :download="result.downloadFilename || `reelbam-${template.slug}.mp4`"
         @click="emit('download', result)"
       >

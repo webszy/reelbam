@@ -20,12 +20,12 @@ export const model: LogicalModel = {
 // 仅测试配置：A 只接 4 秒/480p；B 覆盖完整三种模式。两个 Provider 均使用 Mock adapter。
 export const routeA: ProviderRoute = {
   routeId: 'route-a', revision: 1, modelId: model.id, providerId: 'mock-provider-a',
-  providerModelId: 'mock-motion-a', adapterVersion: 'mock-v1', enabled: true, priority: 10,
+  providerModelId: 'mock-motion-a', adapterVersion: 'mock-v1', enabled: true, priority: 10, simulation: true,
   capabilityConstraints: [{ ...referenceCapability, durationSeconds: [4], resolutions: ['480p'] }],
 }
 export const routeB: ProviderRoute = {
   routeId: 'route-b', revision: 1, modelId: model.id, providerId: 'mock-provider-b',
-  providerModelId: 'mock-motion-b', adapterVersion: 'mock-v1', enabled: true, priority: 20,
+  providerModelId: 'mock-motion-b', adapterVersion: 'mock-v1', enabled: true, priority: 20, simulation: true,
   capabilityConstraints: model.capabilities,
 }
 export const input: GenerationInput = {

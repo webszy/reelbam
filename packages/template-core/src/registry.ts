@@ -1,5 +1,7 @@
-import { assertInputMatchesCapability, validateGenerationInput, VideoValidationError } from '../../video-core/src/validation.ts'
-import { frozenCopy } from '../../video-core/src/value.ts'
+import type { GenerationParameters } from '@reelbam/video-contracts'
+import { assertInputMatchesCapability, validateGenerationInput, validateGenerationParameters, VideoValidationError } from '../../video-core/src/validation.ts'
+import { frozenCopy, isRecord } from '../../video-core/src/value.ts'
+import { resolveImageLimits } from '../../video-core/src/input-image.ts'
 import { templatePromptVariables } from './compiler.ts'
 import { TemplateEngineError } from './errors.ts'
 import type { TemplateDefinition, TemplateEnvironment, TemplateModelContext } from './types.ts'
@@ -13,6 +15,12 @@ export function templateModelId(definition: TemplateDefinition, environment: Tem
   return environment === 'production' ? definition.modelId : definition.offlineModelIds?.[environment] ?? definition.modelId
 }
 
+export function templateInput(definition: TemplateDefinition, modelId: string, prompt: string, imageAssetId = 'img_capability_check',
+  defaults?: GenerationParameters) {
+  return validateGenerationInput({ modelId, mode: definition.generationMode, prompt, parameters: { ...defaults, ...definition.defaultParameters },
+    ...(definition.generationMode === 'image-to-video' ? { imageAssetId } : {}) })
+}
+
 export function assertTemplateModel(definition: TemplateDefinition, context: TemplateModelContext): string {
   const environment = parseTemplateEnvironment(context.environment)
   const modelId = templateModelId(definition, environment)
@@ -24,7 +32,8 @@ export function assertTemplateModel(definition: TemplateDefinition, context: Tem
   const capability = model.capabilities.find(item => item.mode === definition.generationMode)
   if (!capability) throw new TemplateEngineError('generation_unavailable', 'Template mode is unavailable', { reason: 'mode_not_supported' })
   try {
-    const input = validateGenerationInput({ modelId, mode: definition.generationMode, prompt: 'Template capability check', parameters: definition.defaultParameters })
+    const defaults = definition.providerModelId && context.modelRegistry.providerModel(definition.providerModelId)?.execution
+    const input = templateInput(definition, modelId, 'Template capability check', undefined, defaults ? defaults.generationDefaults : undefined)
     assertInputMatchesCapability(input, capability)
   }
   catch (error) {
@@ -43,13 +52,22 @@ export function validateTemplateRegistry(definitions: readonly TemplateDefinitio
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(definition.templateId) || ids.has(definition.templateId)
       || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(definition.slug) || slugs.has(definition.slug)
       || !Number.isSafeInteger(definition.version) || definition.version < 1
-      || !['published', 'draft', 'archived'].includes(definition.status)
-      || definition.generationMode !== 'text-to-video'
+      || !['published', 'draft', 'archived', 'preview'].includes(definition.status)
+      || !['image-to-video', 'text-to-video'].includes(definition.generationMode)
       || typeof definition.modelId !== 'string' || !definition.modelId.trim()) {
       throw new TemplateEngineError('invalid_template', 'Invalid or duplicate template identity, version or mode')
     }
     ids.add(definition.templateId)
     slugs.add(definition.slug)
+    if ('steps' in definition || 'workflow' in definition || 'providerModelIds' in definition) {
+      throw new TemplateEngineError('invalid_template', 'Templates support one execution step')
+    }
+    if (definition.generationMode === 'image-to-video'
+      && (typeof definition.providerModelId !== 'string' || !definition.providerModelId.trim() || definition.offlineModelIds
+        || definition.inputFields.length !== 1 || definition.inputFields[0]?.type !== 'image-asset'
+        || definition.inputFields[0].key !== 'imageAssetId' || !definition.inputFields[0].required)) {
+      throw new TemplateEngineError('invalid_template', 'Single-image templates require one provider model and one image asset')
+    }
     if (definition.offlineModelIds) {
       for (const [environment, modelId] of Object.entries(definition.offlineModelIds)) {
         if (!['development', 'test'].includes(environment) || typeof modelId !== 'string' || !modelId.trim()) {
@@ -59,7 +77,9 @@ export function validateTemplateRegistry(definitions: readonly TemplateDefinitio
     }
     templatePromptVariables(definition.promptTemplate, definition.inputFields)
     try {
-      validateGenerationInput({ modelId: definition.modelId, mode: definition.generationMode, prompt: 'Template configuration check', parameters: definition.defaultParameters })
+      validateGenerationParameters(definition.defaultParameters, definition.generationMode === 'image-to-video')
+      if (definition.privateParams !== undefined && !isRecord(definition.privateParams)) throw new TemplateEngineError('invalid_template', 'Invalid model parameters')
+      if (definition.imageLimits) resolveImageLimits(definition.imageLimits)
     }
     catch (error) {
       if (!(error instanceof VideoValidationError)) throw error

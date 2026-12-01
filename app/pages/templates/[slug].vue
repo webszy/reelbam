@@ -25,6 +25,7 @@ const image = computed(() => {
 })
 
 useSeoMeta({
+  robots: () => view.value?.template.status === 'preview' ? 'noindex, nofollow' : undefined,
   title: () => view.value?.template.seoTitle ?? 'Template',
   description: () => view.value?.template.seoDescription ?? '',
   ogTitle: () => view.value?.template.seoTitle ?? 'Template',

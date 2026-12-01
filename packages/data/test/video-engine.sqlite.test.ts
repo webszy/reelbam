@@ -50,7 +50,7 @@ const textCapability = {
 const model: LogicalModel = { id: 'model-1', revision: 1, name: 'Mock', capabilities: [textCapability] }
 const routeB: ProviderRoute = {
   routeId: 'route-b', revision: 1, modelId: model.id, providerId: 'mock-b', providerModelId: 'mock-b-model',
-  adapterVersion: 'mock-v1', enabled: true, priority: 20, capabilityConstraints: [textCapability],
+  adapterVersion: 'mock-v1', enabled: true, priority: 20, simulation: true, capabilityConstraints: [textCapability],
 }
 const routeA: ProviderRoute = { ...routeB, routeId: 'route-a', providerId: 'mock-a', providerModelId: 'mock-a-model', priority: 10 }
 const input = { modelId: model.id, mode: 'text-to-video' as const, prompt: 'a reel', parameters: { durationSeconds: 5, resolution: '720p' } }
@@ -697,7 +697,7 @@ test('T21 a cash refund before a late generation failure keeps the clawback', as
   finally { cleanup() }
 })
 
-test('T22 public preview files do not call the generation engine', () => {
+test('T22 browser code cannot dispatch providers or access Worker secrets; real generation defaults closed', () => {
   const root = join(import.meta.dirname, '../../..')
   const files: string[] = []
   function walk(dir: string): void {
@@ -709,15 +709,14 @@ test('T22 public preview files do not call the generation engine', () => {
     }
   }
   walk(join(root, 'app'))
-  walk(join(root, 'server/api'))
   const hits = files.filter(path => {
     const text = readFileSync(path, 'utf8')
-    return text.includes('create-generation') || text.includes('video-worker') || text.includes('/api/video') || text.includes('VIDEO_QUEUE')
+    return /create-generation|workers\/video-worker|queue\.fal\.run|FAL_KEY|VIDEO_QUEUE|VIDEO_INPUT_SIGNING_KEY/.test(text)
   })
   assert.deepEqual(hits, [])
   const wrangler = readFileSync(join(root, 'wrangler.jsonc'), 'utf8')
-  assert.equal(wrangler.includes('queues'), false)
-  assert.equal(wrangler.includes('r2_buckets'), false)
+  assert.equal(JSON.parse(wrangler).vars.ENABLE_REAL_VIDEO_GENERATION, 'false')
+  assert.equal(JSON.parse(wrangler).vars.GENERATION_TEST_ONLY, 'true')
   const nuxt = readFileSync(join(root, 'nuxt.config.ts'), 'utf8')
   assert.equal(nuxt.includes('wrangler.video-local'), false)
   const pkg = readFileSync(join(root, 'package.json'), 'utf8')

@@ -1,4 +1,5 @@
 import { TemplateEngineError } from './errors.ts'
+import { isImageAssetId } from '../../video-core/src/input-image.ts'
 import type { NormalizedTemplateInputs, TemplateInputField } from './types.ts'
 
 const RESERVED_KEYS = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype'])
@@ -17,6 +18,7 @@ function normalizedValue(field: TemplateInputField, raw: string, code: 'invalid_
     throw new TemplateEngineError(code, message, { field: field.key })
   }
   if (!value && field.required) reject('Required field is missing or blank')
+  if (field.type === 'image-asset' && !isImageAssetId(value)) reject('Expected an internal image asset ID')
   if (field.maxLength !== undefined && value.length > field.maxLength) reject('Field exceeds maximum length')
   if (value && field.minLength !== undefined && value.length < field.minLength) reject('Field is shorter than minimum length')
   if (value && field.type === 'select' && !field.options?.some(option => option.value === value)) {
@@ -31,7 +33,7 @@ export function assertTemplateInputFields(fields: readonly TemplateInputField[])
   for (const field of fields) {
     if (!field || typeof field.key !== 'string' || !isTemplateFieldKey(field.key) || keys.has(field.key)) invalidDefinition()
     keys.add(field.key)
-    if (!['text', 'textarea', 'select'].includes(field.type) || typeof field.required !== 'boolean') invalidDefinition(field.key)
+    if (!['text', 'textarea', 'select', 'image-asset'].includes(field.type) || typeof field.required !== 'boolean') invalidDefinition(field.key)
     for (const limit of [field.minLength, field.maxLength]) {
       if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) invalidDefinition(field.key)
     }

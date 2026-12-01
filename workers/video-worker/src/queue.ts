@@ -4,7 +4,8 @@ import { runQueueMessage } from './generation-runner.ts'
 
 /** DLQ is not a generation failure. Unknown queues are acknowledged and ignored. */
 export async function consumeQueueBatch(batch: VideoQueueBatch, env: VideoWorkerEnv, run = runQueueMessage): Promise<void> {
-  const source = batch.queue === DLQ_QUEUE_NAME ? 'dlq' : batch.queue === MAIN_QUEUE_NAME ? 'queue' : null
+  const source = batch.queue === (env.VIDEO_DLQ_NAME ?? DLQ_QUEUE_NAME) ? 'dlq'
+    : batch.queue === (env.VIDEO_QUEUE_NAME ?? MAIN_QUEUE_NAME) ? 'queue' : null
   for (const message of batch.messages) {
     if (!source) {
       message.ack()

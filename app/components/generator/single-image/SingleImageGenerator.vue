@@ -23,6 +23,9 @@ const props = withDefaults(defineProps<{
   user?: GeneratorUserContext
   state?: GeneratorLifecycleState
   selectedImage?: SelectedInputImage | null
+  purchasesClosed?: boolean
+  selectionScope?: string | null
+  inputLocked?: boolean
   uploadState?: ImageUploadState | null
   uploadError?: string | null
   progressDetail?: GenerationProgressDetail | null
@@ -34,6 +37,7 @@ const props = withDefaults(defineProps<{
   user: undefined,
   state: undefined,
   selectedImage: null,
+  selectionScope: null,
   uploadState: null,
   uploadError: null,
   progressDetail: null,
@@ -79,20 +83,27 @@ const emit = defineEmits<{
   'view-creations': [payload: { href: string }]
 }>()
 
+const measured = ref<{ durationSeconds: number, resolution: string } | null>(null)
+watch(() => props.result?.generationId, () => { measured.value = null }, { flush: 'sync' })
 const uploaderRef = ref<InstanceType<typeof ImageUploader> | null>(null)
 const videoTemplate = computed(() => 'previewVideoUrl' in props.template ? props.template : null)
 
 const resolvedState = computed<GeneratorLifecycleState>(() => {
   if (props.state) return props.state
-  if (props.uploadState === 'uploading') return 'image_uploaded'
+  if (props.uploadState === 'selected') return 'image_selected'
+  if (props.uploadState === 'uploading') return 'uploading'
   if (props.selectedImage && props.uploadState !== 'upload_failed' && props.uploadState !== 'invalid_file') {
     return 'ready'
   }
   return 'initial'
 })
 
-const activeTaskState = computed<Extract<GeneratorLifecycleState, 'payment_pending' | 'queued' | 'generating' | 'failed'> | null>(() => {
+const activeTaskState = computed<Extract<GeneratorLifecycleState, 'preparing' | 'payment_pending' | 'queued' | 'generating' | 'saving' | 'recovering' | 'needs_review' | 'failed'> | null>(() => {
   switch (resolvedState.value) {
+    case 'preparing':
+    case 'saving':
+    case 'recovering':
+    case 'needs_review':
     case 'payment_pending':
     case 'queued':
     case 'generating':
@@ -120,6 +131,7 @@ const isUploadingOrValidating = computed(() =>
  */
 const hasReadyImage = computed(() =>
   Boolean(props.selectedImage)
+  && props.uploadState !== 'selected'
   && !isUploadingOrValidating.value
   && props.uploadState !== 'upload_failed'
   && props.uploadState !== 'invalid_file',
@@ -194,6 +206,7 @@ defineExpose({ focusUpload })
           :result="result"
           :allow-sample-select="allowSampleSelect"
           @use-sample-image="emit('use-sample-image')"
+          @media-spec="measured = $event"
         />
         <slot v-else name="artwork" />
       </div>
@@ -208,7 +221,7 @@ defineExpose({ focusUpload })
         <!-- Completed Result Controls -->
         <GenerationResult
           v-if="isCompleted && result && videoTemplate"
-          :result="result"
+          :result="{ ...result, ...measured }"
           :template="videoTemplate"
           :selected-image="selectedImage"
           :creations-href="creationsHref"
@@ -229,7 +242,7 @@ defineExpose({ focusUpload })
         />
 
         <!-- Standard Creation Controls: Image Upload + Dual Actions -->
-        <template v-else>
+        <div v-show="!isCompleted && !activeTaskState" class="generator-inputs">
           <ImageUploader
             ref="uploaderRef"
             :upload-title="template.uploadTitle"
@@ -238,6 +251,8 @@ defineExpose({ focusUpload })
             :max-file-size-mb="template.maxFileSizeMb"
             :privacy-notice="template.uploadPrivacyNotice"
             :selected-image="selectedImage"
+            :disabled="inputLocked"
+            :selection-scope="selectionScope"
             :external-upload-state="resolvedState === 'image_uploaded' && !uploadState ? 'uploading' : uploadState"
             :external-error="uploadError"
             :sample-input="template.sampleInputImage"
@@ -248,8 +263,10 @@ defineExpose({ focusUpload })
             @retry-upload="emit('retry-upload')"
           />
 
+          <slot name="upload-action" />
           <GenerationActions
             v-if="videoTemplate"
+            :closed="purchasesClosed"
             :credits-cost="videoTemplate.creditsCost"
             :credits-available="videoTemplate.creditsAvailable"
             :single-price="videoTemplate.singleGenerationPrice"
@@ -262,7 +279,8 @@ defineExpose({ focusUpload })
             @buy-credits="onBuyCredits"
             @sign-in="onSignIn"
           />
-        </template>
+          <slot name="test-action" />
+        </div>
       </div>
     </div>
   </section>
@@ -311,6 +329,11 @@ defineExpose({ focusUpload })
   gap: 18px;
   align-content: start;
   max-width: 580px;
+}
+
+.generator-inputs {
+  display: grid;
+  gap: 18px;
 }
 
 /* Tablet */

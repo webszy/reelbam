@@ -1,0 +1,19 @@
+-- For an explicitly authorized Preview tester. Replace __REELBAM_USER_ID__ with /api/me data.id.
+-- Apply the file together as a D1 import. The stable grant and ledger keys make repeats idempotent.
+INSERT INTO entitlement_grants
+  (id, user_id, entitlement_key, entitlement_type, source_type, source_id, period_key,
+   granted_quantity, remaining_quantity, effective_at, expires_at, status, created_at, updated_at)
+SELECT 'grant:video-test:night-walk-v01:' || id, id, 'credits', 'consumable', 'promotion',
+       'video-test:night-walk-v01:' || id, 'once', 13, 13, unixepoch(), unixepoch() + 86400,
+       'active', unixepoch(), unixepoch()
+FROM users WHERE id = '__REELBAM_USER_ID__'
+ON CONFLICT(id) DO NOTHING;
+
+INSERT INTO entitlement_transactions
+  (id, user_id, grant_id, transaction_type, quantity, source_type, source_id,
+   balance_before, balance_after, idempotency_key, created_at)
+SELECT 'tx:' || g.id, g.user_id, g.id, 'grant', g.granted_quantity, g.source_type, g.source_id,
+       0, g.granted_quantity, 'tx:' || g.id, g.created_at
+FROM entitlement_grants g
+WHERE g.id = 'grant:video-test:night-walk-v01:__REELBAM_USER_ID__'
+ON CONFLICT(id) DO NOTHING;

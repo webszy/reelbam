@@ -12,18 +12,21 @@
   },
   "observability": {
     "enabled": true,
-    "traces": {
-      "enabled": true,
-      "head_sampling_rate": 0.01
-    }
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": false }
   },
   "vars": {
+    "ENABLE_REAL_VIDEO_GENERATION": "false",
+    "GENERATION_TEST_ONLY": "true",
     "APP_ENVIRONMENT": "development",
     "APP_URL": "http://localhost:3000",
     "NUXT_PUBLIC_SITE_URL": "http://localhost:3000",
     "NUXT_CREEM_PAYMENT_ENABLED": "false",
     "NUXT_PUBLIC_CREEM_PAYMENT_ENABLED": "false"
   },
+  "services": [{ "binding": "VIDEO_ENGINE", "service": "reelbam-video-worker" }],
+  "r2_buckets": [{ "binding": "VIDEO_BUCKET", "bucket_name": "reelbam-video-output" }],
+  "queues": { "producers": [{ "binding": "VIDEO_QUEUE", "queue": "reelbam-video-jobs" }] },
   "d1_databases": [
     {
       "binding": "DB",

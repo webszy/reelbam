@@ -66,7 +66,7 @@ export function useLoginModal() {
       if (pending.value !== null) clear()
       return
     }
-    if (loaded && signedIn) return finish(target)
+    if (loaded && signedIn) return finish(router.resolve(target).path === '/' ? '/templates' : target)
 
     if (isLoginPage.value) {
       isOpen.value = false

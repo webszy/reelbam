@@ -17,11 +17,13 @@ const props = withDefaults(defineProps<{
   externalError?: string | null
   sampleInput?: SampleInputAsset
   allowSampleSelect?: boolean
+  selectionScope?: string | null
   disabled?: boolean
 }>(), {
   uploadTitle: 'UPLOAD YOUR IMAGE',
   privacyNotice: 'Only upload images you own or have permission to use. Your image is used solely to generate this video.',
   selectedImage: null,
+  selectionScope: null,
   externalUploadState: null,
   externalError: null,
   sampleInput: undefined,
@@ -41,6 +43,8 @@ const dropzoneRef = ref<HTMLElement | null>(null)
 const dragDepth = ref(0)
 const internalValidating = ref(false)
 const validationError = ref<string | null>(null)
+let selectionVersion = 0
+watch(() => props.selectionScope, () => { selectionVersion++; internalValidating.value = false; validationError.value = null }, { flush: 'sync' })
 const trackedObjectUrls = new Set<string>()
 
 const acceptAttr = computed(() => props.supportedMimeTypes.join(','))
@@ -56,10 +60,10 @@ const formatsLabel = computed(() => {
 })
 
 const resolvedUploadState = computed<ImageUploadState>(() => {
-  if (props.externalUploadState) return props.externalUploadState
   if (dragDepth.value > 0 && !props.disabled) return 'dragging'
   if (internalValidating.value) return 'validating'
   if (validationError.value) return 'invalid_file'
+  if (props.externalUploadState) return props.externalUploadState
   if (props.externalError) return 'upload_failed'
   if (props.selectedImage) return 'ready'
   return 'empty'
@@ -71,7 +75,7 @@ const isBusy = computed(() =>
 
 const errorMessage = computed(() => {
   if (resolvedUploadState.value === 'invalid_file') {
-    return validationError.value || `Invalid file. Supported formats: ${formatsLabel.value} (max ${props.maxFileSizeMb} MB).`
+    return validationError.value || props.externalError || `Invalid file. Supported formats: ${formatsLabel.value} (max ${props.maxFileSizeMb} MB).`
   }
   if (resolvedUploadState.value === 'upload_failed') {
     return props.externalError || 'Image upload failed. Please retry or choose another file.'
@@ -100,7 +104,7 @@ function revokeAllUrls() {
 }
 
 function openFileDialog() {
-  if (props.disabled || isBusy.value) return
+  if (props.disabled) return
   fileInputRef.value?.click()
 }
 
@@ -120,7 +124,11 @@ function readImageDimensions(url: string): Promise<{ width: number, height: numb
 }
 
 async function handleFileSelection(file: File) {
-  if (props.disabled || isBusy.value) return
+  if (props.disabled) return
+  const version = ++selectionVersion
+  internalValidating.value = false
+  emit('image-removed')
+  if (fileInputRef.value) fileInputRef.value.value = ''
   validationError.value = null
 
   if (!props.supportedMimeTypes.includes(file.type)) {
@@ -145,7 +153,10 @@ async function handleFileSelection(file: File) {
 
   try {
     const dims = await readImageDimensions(objectUrl)
-    const prevUrl = props.selectedImage?.previewUrl
+    if (version !== selectionVersion || props.disabled || !trackedObjectUrls.has(objectUrl)) {
+      revokeUrl(objectUrl)
+      return
+    }
     const nextImage: SelectedInputImage = {
       id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       file,
@@ -158,19 +169,14 @@ async function handleFileSelection(file: File) {
       isSample: false,
     }
     emit('image-selected', { image: nextImage, file })
-    if (prevUrl && prevUrl !== objectUrl) {
-      revokeUrl(prevUrl)
-    }
   }
   catch {
     revokeUrl(objectUrl)
+    if (version !== selectionVersion) return
     validationError.value = `Could not decode image. Please select a valid ${formatsLabel.value} file.`
   }
   finally {
-    internalValidating.value = false
-    if (fileInputRef.value) {
-      fileInputRef.value.value = ''
-    }
+    if (version === selectionVersion) internalValidating.value = false
   }
 }
 
@@ -205,7 +211,7 @@ function onDragLeave(event: DragEvent) {
 function onDrop(event: DragEvent) {
   event.preventDefault()
   dragDepth.value = 0
-  if (props.disabled || isBusy.value) return
+  if (props.disabled) return
   const file = event.dataTransfer?.files?.[0]
   if (file) {
     void handleFileSelection(file)
@@ -213,7 +219,8 @@ function onDrop(event: DragEvent) {
 }
 
 function onRemove() {
-  if (props.disabled || isBusy.value) return
+  if (props.disabled) return
+  selectionVersion++
   validationError.value = null
   const prevUrl = props.selectedImage?.previewUrl
   emit('image-removed')
@@ -221,14 +228,15 @@ function onRemove() {
 }
 
 function onSelectSample() {
-  if (props.disabled || isBusy.value) return
+  if (props.disabled) return
   validationError.value = null
   emit('use-sample-image')
 }
 
-onBeforeUnmount(() => {
-  revokeAllUrls()
+watch(() => props.selectedImage?.previewUrl, (next, prev) => {
+  if (prev !== next) revokeUrl(prev)
 })
+onBeforeUnmount(() => { selectionVersion++; revokeAllUrls() })
 </script>
 
 <template>
@@ -246,7 +254,7 @@ onBeforeUnmount(() => {
       type="file"
       class="sr-input"
       :accept="acceptAttr"
-      :disabled="disabled || isBusy"
+      :disabled="disabled"
       tabindex="-1"
       aria-hidden="true"
       @change="onInputChange"
@@ -286,7 +294,9 @@ onBeforeUnmount(() => {
             <span class="state-dot" aria-hidden="true" />
             <template v-if="resolvedUploadState === 'uploading'">Uploading…</template>
             <template v-else-if="resolvedUploadState === 'upload_failed'">Upload failed</template>
-            <template v-else>Image ready</template>
+            <template v-else-if="resolvedUploadState === 'invalid_file'">Invalid file</template>
+            <template v-else-if="resolvedUploadState === 'selected'">Image selected</template>
+            <template v-else>{{ externalUploadState === 'ready' ? 'Uploaded' : 'Image ready' }}</template>
           </span>
           <span v-if="selectedImage.isSample" class="sample-flag">Sample (Demo)</span>
         </div>
@@ -303,7 +313,7 @@ onBeforeUnmount(() => {
             v-if="resolvedUploadState === 'upload_failed'"
             type="button"
             class="file-btn is-accent"
-            :disabled="disabled || isBusy"
+            :disabled="disabled"
             @click="emit('retry-upload')"
           >
             Retry
@@ -311,7 +321,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="file-btn"
-            :disabled="disabled || isBusy"
+            :disabled="disabled"
             @click="openFileDialog"
           >
             Replace
@@ -319,7 +329,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="file-btn is-ghost"
-            :disabled="disabled || isBusy"
+            :disabled="disabled"
             @click="onRemove"
           >
             Remove
@@ -383,7 +393,7 @@ onBeforeUnmount(() => {
           v-if="allowSampleSelect && sampleInput"
           type="button"
           class="use-sample-btn"
-          :disabled="disabled || isBusy"
+          :disabled="disabled"
           @click="onSelectSample"
         >
           Use sample image

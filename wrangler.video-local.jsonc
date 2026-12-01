@@ -8,7 +8,10 @@
     "binding": "ASSETS",
     "directory": ".output/public"
   },
+  "services": [{ "binding": "VIDEO_ENGINE", "service": "reelbam-video-worker" }],
   "vars": {
+    "ENABLE_REAL_VIDEO_GENERATION": "false",
+    "GENERATION_TEST_ONLY": "true",
     "APP_ENVIRONMENT": "development",
     "APP_URL": "http://localhost:3000",
     "NUXT_PUBLIC_SITE_URL": "http://localhost:3000",

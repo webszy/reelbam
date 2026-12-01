@@ -7,7 +7,7 @@ import type {
 } from './types'
 
 const props = defineProps<{
-  state: Extract<GeneratorLifecycleState, 'payment_pending' | 'queued' | 'generating' | 'failed'>
+  state: Extract<GeneratorLifecycleState, 'preparing' | 'payment_pending' | 'queued' | 'generating' | 'saving' | 'recovering' | 'needs_review' | 'failed'>
   selectedImage?: SelectedInputImage | null
   progress?: GenerationProgressDetail | null
   failure?: GenerationFailureDetail | null
@@ -18,78 +18,13 @@ const emit = defineEmits<{
   'reset-input': []
 }>()
 
-const elapsedSeconds = ref(0)
-let timer: ReturnType<typeof setInterval> | undefined
-
-const elapsedClock = computed(() => {
-  const mins = String(Math.floor(elapsedSeconds.value / 60)).padStart(2, '0')
-  const secs = String(elapsedSeconds.value % 60).padStart(2, '0')
-  return `${mins}:${secs}`
-})
-
-const headlineText = computed(() => {
-  if (props.state === 'failed') {
-    return props.failure?.title || 'Video generation did not complete'
-  }
-  if (props.progress?.headline) return props.progress.headline
-  switch (props.state) {
-    case 'payment_pending': return 'Confirming payment status'
-    case 'queued': return 'Your task is in the render queue'
-    default: return 'Generating your video'
-  }
-})
-
-const bodyText = computed(() => {
-  if (props.state === 'failed') {
-    return props.failure?.message || 'An unexpected processing error stopped this task before completion.'
-  }
-  if (props.progress?.description) return props.progress.description
-  switch (props.state) {
-    case 'payment_pending':
-      return 'Waiting for server payment confirmation before starting video generation.'
-    case 'queued':
-      return 'Input image locked. Waiting for the next available video worker.'
-    default:
-      return 'Applying template motion and lighting to your uploaded image. Please keep this page open.'
-  }
-})
-
-const stages = computed(() => [
-  {
-    id: 'confirm',
-    label: props.state === 'payment_pending' ? 'Confirming single-generation order' : 'Input & entitlement verified',
-    done: props.state !== 'payment_pending',
-    active: props.state === 'payment_pending',
-  },
-  {
-    id: 'queue',
-    label: 'Queued for video worker',
-    done: props.state === 'generating',
-    active: props.state === 'queued',
-  },
-  {
-    id: 'render',
-    label: 'Rendering video frames',
-    done: false,
-    active: props.state === 'generating',
-  },
-])
-
-function syncTimer() {
-  if (timer) clearInterval(timer)
-  elapsedSeconds.value = 0
-  if (props.state !== 'failed') {
-    timer = setInterval(() => {
-      elapsedSeconds.value += 1
-    }, 1000)
-  }
+const headlines = {
+  preparing: 'Preparing your request.', queued: 'Your video is in the queue.', generating: 'Your reel is coming to life.',
+  saving: 'Getting your video ready.', recovering: 'Checking your existing generation.', needs_review: 'Your generation is awaiting review.',
+  payment_pending: 'Confirming payment status', failed: "We couldn't generate your video.",
 }
-
-watch(() => props.state, syncTimer)
-onMounted(syncTimer)
-onBeforeUnmount(() => {
-  if (timer) clearInterval(timer)
-})
+const headlineText = computed(() => props.progress?.headline || (props.state === 'failed' && props.failure?.title) || headlines[props.state])
+const bodyText = computed(() => props.state === 'failed' ? props.failure?.message : props.progress?.description)
 </script>
 
 <template>
@@ -101,7 +36,6 @@ onBeforeUnmount(() => {
         <span class="locked-label">Input image</span>
         <span class="locked-name">{{ selectedImage.name }}</span>
       </div>
-      <span v-if="state !== 'failed'" class="elapsed-tag" aria-label="Elapsed time">{{ elapsedClock }}</span>
     </div>
 
     <!-- Active Task Progress (Qualitative Stages — No Fake Percentage) -->
@@ -114,24 +48,6 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <ol class="stage-list" aria-label="Task progress stages">
-        <li
-          v-for="(item, index) in stages"
-          :key="item.id"
-          class="stage-row"
-          :class="{ 'is-done': item.done, 'is-active': item.active }"
-        >
-          <span class="stage-index" aria-hidden="true">
-            <UIcon v-if="item.done" name="i-lucide-check" />
-            <span v-else>{{ index + 1 }}</span>
-          </span>
-          <span>{{ item.label }}</span>
-        </li>
-      </ol>
-
-      <p class="submission-lock-note">
-        Submission is locked while this task is in progress.
-      </p>
     </div>
 
     <!-- Failed Task Diagnostic (Entitlement-driven Retry, zero unverified refund promises) -->
@@ -160,7 +76,7 @@ onBeforeUnmount(() => {
           class="status-btn status-btn--secondary"
           @click="emit('reset-input')"
         >
-          {{ failure?.canRetry ? 'Change image' : 'Back to upload' }}
+          Create again
         </button>
       </div>
     </div>

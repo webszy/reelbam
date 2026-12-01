@@ -1,21 +1,29 @@
+import type { CreationStatus } from '../../../../shared/creation'
+
 /**
  * Public generation mode & status unions aligned with ReelBam video contracts.
  * Kept self-contained so `SingleImageGenerator` has zero coupling to internal packages,
  * payment SDKs, database schemas, or model APIs.
  */
 export type SingleImageGenerationMode = 'image-to-video' | 'reference-to-video'
-export type PublicGenerationStatus = 'queued' | 'processing' | 'succeeded' | 'failed' | 'needs_review'
+export type PublicGenerationStatus = CreationStatus
 
 /**
  * Full 10-state UI lifecycle for Single Image Generator V2.
  */
 export type GeneratorLifecycleState =
   | 'initial'
+  | 'image_selected'
+  | 'uploading'
   | 'image_uploaded'
   | 'ready'
   | 'sign_in_required'
   | 'insufficient_credits'
   | 'payment_pending'
+  | 'preparing'
+  | 'saving'
+  | 'recovering'
+  | 'needs_review'
   | 'queued'
   | 'generating'
   | 'completed'
@@ -26,6 +34,7 @@ export type GeneratorLifecycleState =
  */
 export type ImageUploadState =
   | 'empty'
+  | 'selected'
   | 'dragging'
   | 'validating'
   | 'uploading'
@@ -85,7 +94,7 @@ export interface SingleImageInputConfig {
 export interface SingleImageTemplateConfig extends SingleImageInputConfig {
   readonly workflowId?: string
   readonly generationMode?: SingleImageGenerationMode
-  readonly previewVideoUrl: string
+  readonly previewVideoUrl: string | null
   readonly previewPosterUrl: string
   readonly previewPosterSrcset?: string
   readonly durationSeconds: number
@@ -124,8 +133,8 @@ export interface GeneratedVideoResult {
   readonly videoUrl: string
   readonly posterUrl?: string
   readonly downloadFilename?: string
-  readonly durationSeconds: number
-  readonly aspectRatio: string
+  readonly durationSeconds?: number | null
+  readonly aspectRatio?: string
   readonly resolution?: string
   /** Marks development preview simulation output */
   readonly isPreviewMock?: boolean
@@ -233,9 +242,8 @@ export function mapPublicStatusToLifecycle(status: PublicGenerationStatus): Gene
   switch (status) {
     case 'queued':
       return 'queued'
-    case 'processing':
-    case 'needs_review':
-      return 'generating'
+    case 'processing': return 'generating'
+    case 'saving': case 'recovering': case 'needs_review': return status
     case 'succeeded':
       return 'completed'
     case 'failed':

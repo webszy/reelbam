@@ -49,6 +49,14 @@ test('Worker enables Mock only in development/test and registers no production f
     assert.equal(production.environment, 'production')
     assert.throws(() => production.providers.forSnapshot(snapshot), /Provider adapter unavailable/)
     assert.throws(() => localMockRegistries('production', { nowMs: () => 0 }), /explicit development or test/)
+    const restricted = { ...bindings, APP_ENVIRONMENT: 'test', VIDEO_OUTPUT_MAX_BYTES: '1024', VIDEO_OUTPUT_MAX_REDIRECTS: '0',
+      VIDEO_OUTPUT_DOWNLOAD_TIMEOUT_MS: '250', VIDEO_OUTPUT_MAX_RETRY_ATTEMPTS: '2' }
+    assert.deepEqual(engineDeps(restricted).limits, { maximumFileSize: 1024, maxRedirects: 0, downloadTimeoutMs: 250,
+      maxStorageAttempts: 2, leaseMs: 120_000, maxPolls: 96, pollMaxDelaySeconds: 60 })
+    for (const bad of [{ VIDEO_OUTPUT_MAX_BYTES: '67108865' }, { VIDEO_OUTPUT_DOWNLOAD_TIMEOUT_MS: 'off' },
+      { VIDEO_OUTPUT_MAX_REDIRECTS: '4' }, { VIDEO_OUTPUT_MAX_RETRY_ATTEMPTS: '0' }]) {
+      assert.throws(() => engineDeps({ ...restricted, ...bad }), /INVALID_VIDEO_OUTPUT_LIMIT/)
+    }
   }
   finally {
     ledger.close()

@@ -4,10 +4,10 @@ import type {
   SingleImageTemplatePageData,
 } from '../app/components/generator/single-image/types'
 import { formatProductPrice } from './billing-catalog'
-import { getPublishedTemplateBySlug, listPublishedTemplates, singleGenerationOffer, type PublicTemplate } from './templates'
+import { getTemplateBySlug, listPublishedTemplates, singleGenerationOffer, type PublicTemplate } from './templates'
 
 export interface TemplateSample {
-  videoUrl: string
+  videoUrl: string | null
   posterUrl: string
   label: string
   description: string
@@ -40,14 +40,16 @@ export function imageGeneratorInput(template: Pick<PublicTemplate, 'id' | 'slug'
 }
 
 export function resolveTemplateView(slug: string): TemplateView | undefined {
-  const template = getPublishedTemplateBySlug(slug)
-  if (!template) return undefined
+  const template = getTemplateBySlug(slug)
+  if (!template || (template.status !== 'preview' && template.status !== 'published')) return undefined
 
   const { aspectRatio, duration, resolution } = template.generationOptions
   const { creditCost } = template.pricing
   const offer = singleGenerationOffer(template.pricing)
   const generator: SingleImageTemplateConfig = {
     ...imageGeneratorInput(template),
+    generationMode: 'image-to-video',
+    uploadPrivacyNotice: 'Preview your photo here. Upload saves it privately on ReelBam. Starting a test sends it to fal.ai for animation.',
     previewPosterUrl: template.posterUrl,
     previewPosterSrcset: template.posterSrcset,
     previewVideoUrl: template.previewVideoUrl,
@@ -80,9 +82,10 @@ export function resolveTemplateView(slug: string): TemplateView | undefined {
         ogImage: template.ogImage || template.posterUrl,
       },
       howItWorks: [
-        { title: 'Watch the scene', body: `Play the ${duration}-second example to see the movement and ${aspectRatio} framing.` },
+        ...(template.previewVideoUrl ? [{ title: 'Watch the scene', body: 'Play the sample to see the intended mood and movement.' }] : []),
         { title: 'Choose a photo', body: `Drop a JPG, PNG, or WebP image up to ${generator.maxFileSizeMb} MB into the uploader.` },
         { title: 'Check your image', body: 'Review the photo and its dimensions. You can replace it to try a different take.' },
+        ...(!template.previewVideoUrl ? [{ title: 'Run a test', body: 'Authorized testers can start one video and follow its progress in My Creations.' }] : []),
       ],
       relatedTemplates: listPublishedTemplates().filter(item => item.id !== template.id).slice(0, 3).map(item => ({
         id: item.id, slug: item.slug, name: item.title, category: item.category,
@@ -90,8 +93,10 @@ export function resolveTemplateView(slug: string): TemplateView | undefined {
       })),
       faqs: [
         { question: 'What kind of photo works best?', answer: 'Choose a clear, evenly lit photo with one subject in focus.' },
-        { question: 'Where does my photo go?', answer: 'You can preview, replace, and remove your photo in this browser. Leaving the page clears it.' },
-        { question: 'How much will a video cost?', answer: `The price for ${template.title} is ${creditCost} Credits${offer ? ` or ${formatProductPrice(offer)}` : ''} per video. Generation is coming soon.` },
+        { question: 'Where does my photo go?', answer: 'Upload saves your photo in private storage. Starting a test sends it to fal.ai. Uploads expire after 24 hours. We keep photos longer while a task is running or under review. You can find your video in My Creations.' },
+        { question: 'How much will a video cost?', answer: template.status === 'preview'
+          ? `Authorized tests use ${creditCost} test Credits.${offer ? ` ${formatProductPrice(offer)} is the proposed single-video price.` : ''}`
+          : `The price for ${template.title} is ${creditCost} Credits${offer ? ` or ${formatProductPrice(offer)}` : ''} per video.` },
       ],
     },
   }

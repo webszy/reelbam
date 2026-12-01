@@ -1,5 +1,6 @@
 /** 浏览器可见的合同；此入口不重导出内部类型或 Provider 配置。 */
 export type GenerationMode = 'text-to-video' | 'image-to-video' | 'reference-to-video'
+  | 'multi-image-to-video' | 'image-audio-to-video' | 'video-to-video'
 export type ModelId = string
 export type CapabilityId = string
 
@@ -46,6 +47,7 @@ export interface LogicalModel {
   readonly id: ModelId
   readonly revision: number
   readonly name: string
+  readonly enabled?: boolean
   readonly capabilities: readonly Capability[]
 }
 

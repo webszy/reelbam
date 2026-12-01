@@ -1,6 +1,6 @@
 export type TemplateErrorCode =
   | 'invalid_template' | 'invalid_inputs' | 'invalid_prompt' | 'invalid_environment'
-  | 'template_not_found' | 'template_not_published' | 'generation_unavailable'
+  | 'template_not_found' | 'template_not_published' | 'generation_unavailable' | 'asset_unavailable'
 
 export class TemplateEngineError extends Error {
   readonly code: TemplateErrorCode

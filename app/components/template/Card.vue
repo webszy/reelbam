@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { PublicTemplate } from '~~/shared/templates'
+import type { ShowcaseTemplate } from '~~/shared/templates'
 
-const props = defineProps<{ item: PublicTemplate, ratio: number, active: boolean, priority: boolean, solo?: boolean }>()
+const props = defineProps<{ item: ShowcaseTemplate, ratio: number, active: boolean, priority: boolean, solo?: boolean }>()
 const emit = defineEmits<{ preview: [automatic: boolean], stop: [] }>()
 const failed = ref(false)
 const { player, framed } = useVideoPreview(() => props.item.previewVideoUrl, () => props.active, () => {

@@ -1,20 +1,15 @@
 import type { VideoObjectStore } from '../../../packages/data/src/video/protocol.ts'
 import type { VideoObjectBinding } from './bindings.ts'
+import { headVideoObject, persistRemoteVideo } from './remote-output.ts'
 
 export function r2ObjectStore(bucket: VideoObjectBinding): VideoObjectStore {
   return {
+    persistRemote: (context, output, trustedUrl) => persistRemoteVideo(bucket, context, output, trustedUrl),
     async put(key, body, contentType, contentHash) {
-      await bucket.put(key, body, { httpMetadata: { contentType },
+      await bucket.put(key, body, { httpMetadata: { contentType, cacheControl: 'private, no-store' },
         onlyIf: { etagDoesNotMatch: '*' }, sha256: contentHash })
     },
-    async head(key) {
-      const object = await bucket.head(key)
-      if (!object) return null
-      const contentHash = object.checksums.sha256
-        ? Array.from(new Uint8Array(object.checksums.sha256), byte => byte.toString(16).padStart(2, '0')).join('')
-        : ''
-      return { byteSize: object.size, contentType: object.httpMetadata?.contentType ?? '', contentHash }
-    },
+    head: key => headVideoObject(bucket, key),
     async delete(key) {
       await bucket.delete(key)
     },

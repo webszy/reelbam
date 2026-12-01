@@ -1,11 +1,19 @@
 <script setup lang="ts">
+import { forgetOwnerPhotos } from '~/utils/video-draft'
 import { useAuth } from '@clerk/nuxt/composables'
 
 const { isOpen, isLoginPage, currentDestination, close, restore, syncSession } = useLoginModal()
 const router = useRouter()
 const auth = import.meta.client && useRuntimeConfig().public.clerkConfigured ? useAuth() : null
 
+const sessionUser = useState<string | null>('video-session-user', () => null)
+const sessionReady = useState('video-session-ready', () => false)
 onMounted(() => {
+  watch(sessionUser, (owner, previous) => { if (previous && owner !== previous) forgetOwnerPhotos(previous) }, { flush: 'sync' })
+  if (auth) watchEffect(() => {
+    sessionReady.value = !!auth.isLoaded.value
+    if (auth.isLoaded.value) sessionUser.value = auth.isSignedIn.value ? auth.userId.value ?? null : null
+  })
   restore()
   watch(
     [router.currentRoute, () => auth?.isLoaded.value ?? true, () => auth?.isSignedIn.value === true],

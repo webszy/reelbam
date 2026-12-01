@@ -6,6 +6,7 @@ import { ensureEvent, eventFor, handleVideoMessage, type VideoEngineDeps } from 
 import { videoMessage, type VideoQueueSender } from './protocol.ts'
 import { readActiveGenerations, readAttempts, readGeneration } from './rows.ts'
 import { cleanupTerminalObjects } from './cleanup.ts'
+import { expireImages } from './images.ts'
 
 export async function runMaintenance(
   deps: VideoEngineDeps & { readonly queue: VideoQueueSender },
@@ -40,5 +41,6 @@ export async function runMaintenance(
     nowMs: deps.clock.nowMs(), clock: deps.clock, ...(deps.limits ? { limits: deps.limits } : {}),
   })
   await cleanupTerminalObjects(deps, new Date(ms))
+  await expireImages(deps.database, deps.store, new Date(ms), deps.limits?.maintenanceLimit ?? 20)
   return { dispatched, inspected: generations.length }
 }

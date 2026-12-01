@@ -23,7 +23,7 @@ export const LOCAL_MOCK_MODEL: LogicalModel = frozenCopy({
 export const LOCAL_MOCK_ROUTE: ProviderRoute = frozenCopy({
   routeId: 'mock-motion-local', revision: 2, modelId: LOCAL_MOCK_MODEL.id,
   providerId: 'mock-local', providerModelId: 'mock-motion', adapterVersion: 'mock-v1',
-  enabled: true, priority: 1, capabilityConstraints: [text],
+  enabled: true, priority: 1, simulation: true, capabilityConstraints: [text],
 })
 
 /** One catalog for the server and Worker. Production/unknown environments throw. */

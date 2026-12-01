@@ -3,6 +3,8 @@ import { validateGenerationInput, VideoValidationError } from '../../../packages
 import type { ModelRegistry } from '../../../packages/video-core/src/model-registry.ts'
 import type { ProviderRegistry } from '../../../packages/video-core/src/providers/registry.ts'
 import type { GenerationInput } from '../../../packages/video-contracts/src/public.ts'
+import type { RouteSnapshot } from '../../../packages/video-contracts/src/internal.ts'
+import { ProviderError } from '../../../packages/video-core/src/provider.ts'
 import type { Database } from '../../../packages/data/src/client.ts'
 import {
   canonicalizeGenerationInput,
@@ -12,11 +14,18 @@ import {
 } from '../../../packages/data/src/credits/contract.ts'
 import { commitConsumePlan, prepareConsumeCharge } from '../../../packages/data/src/credits/consume.ts'
 import { floorToSqliteMs, LedgerCommitUnknown } from '../../../packages/data/src/credits/runtime.ts'
-import { listChargeCandidates } from '../../../packages/data/src/credits/spendable.ts'
+import { listChargeCandidates, videoTestCreditPrefix } from '../../../packages/data/src/credits/spendable.ts'
 import { dispatchOutboxRow } from '../../../packages/data/src/video/dispatch.ts'
 import { generationInsert, outboxInsert } from '../../../packages/data/src/video/durable.ts'
 import type { VideoQueueSender } from '../../../packages/data/src/video/protocol.ts'
 import { readAsset, readGenerationByKey, readUser } from '../../../packages/data/src/video/rows.ts'
+import { hasBudget, type GenerationBooking } from '../../../packages/data/src/video/admission.ts'
+import { estimateSnapshotCost } from '../../../packages/video-core/src/pricing.ts'
+import { createHash } from 'node:crypto'
+
+export function templateRequestHash(slug: string, assetId: string) {
+  return createHash('sha256').update(JSON.stringify([slug, assetId])).digest('hex')
+}
 
 export interface CreateGenerationCommand {
   /** Trusted server identity. Callers must not copy this from a client body. */
@@ -27,6 +36,7 @@ export interface CreateGenerationCommand {
   readonly quote: unknown
   readonly nowMs: number
   readonly deadlineAtMs: number
+  readonly template?: GenerationBooking & { readonly routeSnapshot: RouteSnapshot }
 }
 
 export interface CreateGenerationDeps {
@@ -49,7 +59,6 @@ export type CreateGenerationResult =
 /**
  * Create one queued generation, consume credits, and write the first outbox row
  * in the same database batch. Queue delivery happens after that commit.
- * This function has no HTTP route.
  */
 export async function createGeneration(
   database: Database,
@@ -70,7 +79,12 @@ export async function createGeneration(
     if (error instanceof VideoValidationError) return { ok: false, reason: 'invalid_input' }
     throw error
   }
-  const canonicalHash = hashCanonicalInput(canonical)
+  const canonicalHash = command.template && canonical.mode === 'image-to-video'
+    ? templateRequestHash(command.template.templateSlug, canonical.imageAssetId) : hashCanonicalInput(canonical)
+  async function replayOrFailure(reason: string): Promise<CreateGenerationResult> {
+    const current = await readGenerationByKey(database, command.userId, command.idempotencyKey)
+    return current ? sameOrConflict(current.canonicalInputHash, canonicalHash, current.id, current.status) : { ok: false, reason }
+  }
   const existing = await readGenerationByKey(database, command.userId, command.idempotencyKey)
   if (existing) return sameOrConflict(existing.canonicalInputHash, canonicalHash, existing.id, existing.status)
   const nowMs = floorToSqliteMs(command.nowMs)
@@ -78,23 +92,35 @@ export async function createGeneration(
   if (nowMs === null || deadlineMs === null || deadlineMs <= nowMs) return { ok: false, reason: 'invalid_deadline' }
   const quote = parseCreditQuoteSnapshot(command.quote)
   if (!quote) return { ok: false, reason: 'invalid_quote' }
-  let snapshot
+  let snapshot: RouteSnapshot
   try {
-    snapshot = new ProviderRouter(deps.models, deps.providers).select(command.input)
+    snapshot = command.template?.routeSnapshot ?? new ProviderRouter(deps.models, deps.providers).select(canonical)
+    if (command.template && (!snapshot.execution || !deps.providers.get(snapshot.providerId, snapshot.adapterVersion)
+      || snapshot.template?.templateId !== command.template.templateId || snapshot.template.templateSlug !== command.template.templateSlug
+      || snapshot.template.templateVersion !== command.template.templateVersion
+      || canonicalizeGenerationInput(snapshot.input) !== canonicalizeGenerationInput(canonical))) return { ok: false, reason: 'invalid_input' }
   }
   catch (error) {
     if (error instanceof VideoValidationError) return { ok: false, reason: 'invalid_input' }
     if (error instanceof RoutingError) return { ok: false, reason: error.code }
     throw error
   }
-  if (canonicalizeGenerationInput(canonical).length === 0) return { ok: false, reason: 'invalid_input' }
-
   const user = await readUser(database, command.userId)
   if (!user) return { ok: false, reason: 'user_not_found' }
-  const assetError = await rejectAssets(database, command.userId, canonical)
+  const assetError = await rejectAssets(database, command.userId, snapshot, deps.models, new Date(nowMs))
   if (assetError) return assetError
 
   const now = new Date(nowMs)
+  let booking: GenerationBooking | undefined
+  if (snapshot.execution) {
+    if (!command.template || canonical.mode !== 'image-to-video') return { ok: false, reason: 'template_required' }
+    try {
+      if (estimateSnapshotCost(snapshot) !== command.template.estimatedCostMicros) return { ok: false, reason: 'invalid_quote' }
+      booking = command.template
+    }
+    catch { return { ok: false, reason: 'invalid_cost_rule' } }
+    if (!await hasBudget(database, booking, now)) return replayOrFailure('test_limit_reached')
+  }
   const generationId = `gen_${crypto.randomUUID()}`
   const outboxId = `obx_${crypto.randomUUID()}`
   const grants = await listChargeCandidates(database, command.userId, now)
@@ -111,9 +137,9 @@ export async function createGeneration(
       quotedCredits: quote.creditAmount,
       quote,
     },
-    grants,
+    grants: booking ? grants.filter(grant => grant.sourceType === 'promotion' && grant.sourceId.startsWith(videoTestCreditPrefix)) : grants,
   })
-  if (!prepared.ok) return { ok: false, reason: prepared.reason }
+  if (!prepared.ok) return replayOrFailure(prepared.reason)
 
   const row = {
     id: generationId,
@@ -125,6 +151,7 @@ export async function createGeneration(
     quote,
     deadlineAt: new Date(deadlineMs),
     now,
+    ...(booking ? { booking } : {}),
   }
   try {
     const committed = await commitConsumePlan(database, prepared.plan, {
@@ -139,16 +166,15 @@ export async function createGeneration(
       })],
     })
     if (!committed.ok) {
-      const raced = await readGenerationByKey(database, command.userId, command.idempotencyKey)
-      if (raced) return sameOrConflict(raced.canonicalInputHash, canonicalHash, raced.id, raced.status)
-      return { ok: false, reason: committed.reason }
+      const changedAsset = await rejectAssets(database, command.userId, snapshot, deps.models, now)
+      if (changedAsset && !changedAsset.ok) return replayOrFailure(changedAsset.reason)
+      const capped = booking && !await hasBudget(database, booking, now)
+      return replayOrFailure(capped ? 'test_limit_reached' : committed.reason)
     }
   }
   catch (error) {
     if (error instanceof LedgerCommitUnknown) {
-      const raced = await readGenerationByKey(database, command.userId, command.idempotencyKey)
-      if (raced) return sameOrConflict(raced.canonicalInputHash, canonicalHash, raced.id, raced.status)
-      return { ok: false, reason: 'commit_unknown' }
+      return replayOrFailure('commit_unknown')
     }
     throw error
   }
@@ -177,12 +203,27 @@ function sameOrConflict(savedHash: string, hash: string, generationId: string, s
 async function rejectAssets(
   database: Database,
   userId: string,
-  input: GenerationInput,
+  snapshot: RouteSnapshot,
+  models: ModelRegistry,
+  now: Date,
 ): Promise<CreateGenerationResult | null> {
+  const input = snapshot.input
   if (input.mode === 'text-to-video') return null
   const image = await readAsset(database, input.imageAssetId)
   const imageError = assetProblem(image, userId, 'image')
   if (imageError) return imageError
+  if (image?.expiresAt && image.expiresAt <= now) return { ok: false, reason: 'asset_not_available' }
+  if (snapshot.execution) {
+    if (!image?.width || !image.height) return { ok: false, reason: 'asset_not_available' }
+    try {
+      models.mappers.validate(snapshot, { id: image.id, userId, width: image.width, height: image.height,
+        byteSize: image.byteSize, contentType: image.contentType })
+    }
+    catch (error) {
+      if (error instanceof VideoValidationError || error instanceof ProviderError) return { ok: false, reason: 'invalid_input' }
+      throw error
+    }
+  }
   if (input.mode === 'reference-to-video') {
     const video = await readAsset(database, input.referenceVideoAssetId)
     return assetProblem(video, userId, 'reference_video')
@@ -191,7 +232,7 @@ async function rejectAssets(
 }
 
 function assetProblem(
-  asset: { readonly userId: string, readonly kind: string, readonly status: string } | null,
+  asset: { readonly userId: string | null, readonly kind: string, readonly status: string } | null,
   userId: string,
   kind: 'image' | 'reference_video',
 ): CreateGenerationResult | null {

@@ -37,8 +37,12 @@ const _generationStatusMatchesContract: AssertEqual<
 void _generationStatusMatchesContract
 
 export const videoAssetKinds = [
-  'image',
-  'reference_video',
+  'image', // private user input
+  'reference_video', // private user video input
+  'input_audio',
+  'template_reference_image',
+  'template_reference_video',
+  'preview_image',
   'output_video',
   'mock_fixture',
 ] as const
@@ -86,15 +90,18 @@ export const videoAssets = sqliteTable(
   {
     id: text('id').primaryKey(),
     userId: text('user_id')
-      .notNull()
       .references(() => users.id, {
         onDelete: 'restrict',
         onUpdate: 'cascade',
       }),
+    templateId: text('template_id'),
     kind: text('kind', { enum: videoAssetKinds }).notNull(),
     objectKey: text('object_key').notNull(),
     contentType: text('content_type').notNull(),
     byteSize: integer('byte_size').notNull(),
+    width: integer('width'),
+    height: integer('height'),
+    durationMs: integer('duration_ms'),
     contentHash: text('content_hash').notNull(),
     hashAlgorithm: text('hash_algorithm').notNull(),
     status: text('status', { enum: videoAssetStatuses }).notNull(),
@@ -107,10 +114,18 @@ export const videoAssets = sqliteTable(
     uniqueIndex('video_assets_id_user_id_unique').on(table.id, table.userId),
     index('video_assets_user_created_idx').on(table.userId, table.createdAt),
     index('video_assets_user_status_idx').on(table.userId, table.status),
+    index('video_assets_input_expiry_idx').on(table.status, table.expiresAt).where(sql`${table.kind} = 'image'`),
     check(
       'video_assets_kind_check',
-      sql`${table.kind} in ('image', 'reference_video', 'output_video', 'mock_fixture')`,
+      sql`${table.kind} in ('image', 'reference_video', 'input_audio', 'output_video', 'mock_fixture',
+        'template_reference_image', 'template_reference_video', 'preview_image')`,
     ),
+    check('video_assets_owner_check', sql`case when ${table.kind} in ('template_reference_image','template_reference_video','preview_image')
+      then ${table.userId} is null and ${table.templateId} is not null and length(${table.templateId}) > 0
+      else ${table.userId} is not null and ${table.templateId} is null end`),
+    check('video_assets_dimensions_check', sql`(${table.width} is null and ${table.height} is null) or
+      (typeof(${table.width}) = 'integer' and ${table.width} > 0 and typeof(${table.height}) = 'integer' and ${table.height} > 0)`),
+    check('video_assets_duration_check', sql`${table.durationMs} is null or (typeof(${table.durationMs}) = 'integer' and ${table.durationMs} > 0)`),
     check(
       'video_assets_status_check',
       sql`${table.status} in ('pending', 'available', 'expired', 'deleted')`,
@@ -138,6 +153,15 @@ export const videoGenerations = sqliteTable(
     canonicalInput: text('canonical_input', { mode: 'json' }).notNull(),
     routeSnapshotVersion: integer('route_snapshot_version').notNull(),
     routeSnapshot: text('route_snapshot', { mode: 'json' }).$type<RouteSnapshot>().notNull(),
+    templateId: text('template_id'),
+    templateSlug: text('template_slug'),
+    templateTitle: text('template_title'),
+    templateVersion: integer('template_version'),
+    estimatedCostMicros: integer('estimated_cost_micros'),
+    singlePriceCents: integer('single_price_cents'),
+    retailCurrency: text('retail_currency'),
+    providerPhase: text('provider_phase'),
+    startedAt: integer('started_at', { mode: 'timestamp' }),
     quotedCredits: integer('quoted_credits').notNull(),
     quoteSnapshot: text('quote_snapshot', { mode: 'json' }).$type<CreditQuoteSnapshot>().notNull(),
     mode: text('mode').notNull(),
@@ -157,6 +181,8 @@ export const videoGenerations = sqliteTable(
     uniqueIndex('video_generations_user_idempotency_key_unique')
       .on(table.userId, table.idempotencyKey),
     index('video_generations_user_created_idx').on(table.userId, table.createdAt),
+    index('video_generations_image_status_idx').on(table.imageAssetId, table.status).where(sql`${table.imageAssetId} is not null`),
+    index('video_generations_cost_day_idx').on(table.createdAt).where(sql`${table.estimatedCostMicros} is not null`),
     index('video_generations_status_deadline_idx').on(table.status, table.deadlineAt),
     foreignKey({
       columns: [table.imageAssetId, table.userId],

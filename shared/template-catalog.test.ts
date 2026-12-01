@@ -5,16 +5,33 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { exhibitionFilms, getDemoFilm } from '../app/utils/exhibition-films.ts'
 import { isQualifiedVideoSample, templateStructuredData } from './template-seo.ts'
-import { DEMO_TEMPLATES, getTemplateBySlug, listFeaturedTemplates, listPublishedTemplates, singleGenerationOffer } from './templates.ts'
+import { DEMO_TEMPLATES, getTemplateBySlug, listFeaturedTemplates, listPublishedTemplates, listShowcaseTemplates, singleGenerationOffer } from './templates.ts'
 import { imageGeneratorInput, resolveTemplateView } from './template-view.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-test('Night Walk is the only registered template and is both published and featured', () => {
-  assert.deepEqual(DEMO_TEMPLATES.map(template => template.slug), ['night-walk'])
-  assert.deepEqual(listPublishedTemplates(), DEMO_TEMPLATES)
-  assert.deepEqual(listFeaturedTemplates(), listPublishedTemplates())
+test('Night Walk is a featured showcase with a gated preview generator', () => {
+  assert.deepEqual(DEMO_TEMPLATES.map(template => template.slug), ['night-walk', 'cinematic-portrait'])
+  assert.deepEqual(listPublishedTemplates(), [])
+  assert.deepEqual(listFeaturedTemplates().map(template => template.slug), ['night-walk'])
   assert.equal(resolveTemplateView('missing-template'), undefined)
+})
+
+test('Cinematic Portrait is an unlisted single-image preview with a reference still and no generated sample', () => {
+  const portrait = resolveTemplateView('cinematic-portrait')
+  assert.ok(portrait)
+  assert.equal(portrait.template.status, 'preview')
+  assert.equal(portrait.template.category, 'Photo Animation')
+  assert.equal(portrait.generator.generationMode, 'image-to-video')
+  assert.equal(portrait.generator.durationSeconds, 5)
+  assert.equal(portrait.generator.creditsCost, 13)
+  assert.equal(portrait.generator.singleGenerationPrice?.amountMinor, 199)
+  assert.equal(portrait.generator.previewVideoUrl, null)
+  assert.equal(portrait.generator.sampleInputImage, undefined)
+  assert.ok(statSync(path.join(root, 'public', portrait.generator.previewPosterUrl)).isFile())
+  assert.equal(listShowcaseTemplates().some(template => template.slug === portrait.template.slug), false)
+  assert.doesNotMatch(JSON.stringify(templateStructuredData(portrait, 'https://reelbam.app', 'ReelBam')), /VideoObject|\/api\/video/)
+  assert.doesNotMatch(JSON.stringify(portrait), /Animate the person|identity drift|negative_prompt|cfg_scale|fal-ai\/kling/)
 })
 
 test('each home card links directly to its own published or demo generator', () => {
@@ -55,7 +72,7 @@ test('Night Walk opens its own image generator with the catalog media, specifica
   assert.equal(generator.previewPosterUrl, template.posterUrl)
   assert.equal(generator.creditsCost, template.pricing.creditCost)
   assert.deepEqual(generator.singleGenerationPrice, { productKey: offer.productKey, amountMinor: offer.amount, currency: offer.currency })
-  assert.deepEqual([generator.aspectRatio, generator.durationSeconds, generator.resolution], ['9:16', 6, '720p'])
+  assert.deepEqual([generator.aspectRatio, generator.durationSeconds, generator.resolution], ['Source framing', 5, 'Native output'])
   assert.ok(generator.supportedMimeTypes.includes('image/jpeg'))
   assert.equal(Object.hasOwn(template, 'inputFields'), false)
   assert.doesNotMatch(JSON.stringify(night), /internal-template-prompt/)

@@ -8,6 +8,7 @@ import { commitVideoBatch, type VideoBatchResult } from './batch.ts'
 import { messagePayload, submitKey, VIDEO_STEP_ID, videoMessage, type VideoOutboxEventType } from './protocol.ts'
 import { readGeneration, readOutbox, secondsOf } from './rows.ts'
 import { transitionGeneration, type GenerationEvent } from '../../../video-core/src/state-machine.ts'
+import { availableImage, bookingAllowed, type GenerationBooking } from './admission.ts'
 
 export interface Lease {
   readonly owner: string
@@ -176,9 +177,11 @@ export interface NewGenerationRow {
   readonly quote: CreditQuoteSnapshot
   readonly deadlineAt: Date
   readonly now: Date
+  readonly booking?: GenerationBooking
 }
 
 export function generationInsert(database: Database, row: NewGenerationRow) {
+  const booking = row.booking
   return database.insert(videoGenerations).values({
     id: row.id,
     userId: row.userId,
@@ -193,7 +196,13 @@ export function generationInsert(database: Database, row: NewGenerationRow) {
     imageAssetId: row.canonicalInput.mode === 'text-to-video' ? null : row.canonicalInput.imageAssetId,
     referenceVideoAssetId: row.canonicalInput.mode === 'reference-to-video' ? row.canonicalInput.referenceVideoAssetId : null,
     status: 'queued',
-    statusVersion: 1,
+    ...(booking ? { templateId: booking.templateId, templateSlug: booking.templateSlug, templateTitle: booking.templateTitle,
+      templateVersion: booking.templateVersion, singlePriceCents: booking.singlePriceCents, retailCurrency: booking.retailCurrency,
+      estimatedCostMicros: booking.estimatedCostMicros } : {}),
+    statusVersion: row.canonicalInput.mode !== 'text-to-video'
+      ? sql`case when ${booking ? bookingAllowed(booking, row.now) : sql`1`}
+        and exists (select 1 from video_assets where ${availableImage(row.userId, row.canonicalInput.imageAssetId, row.now)})
+        then 1 else -1 end` : 1,
     deadlineAt: row.deadlineAt,
     createdAt: row.now,
     updatedAt: row.now,
@@ -527,12 +536,23 @@ export function reserveAttemptWork(database: Database, input: {
   }).where(eq(videoAttempts.id, input.attemptId))
 }
 
-export function startStorageStatement(database: Database, attemptId: string, lease: Lease, now: Date) {
+export function startStorageStatement(database: Database, attemptId: string, lease: Lease, now: Date, output?: JsonObject, inferenceSeconds?: number,
+  destination?: { assetId: string, key: string }) {
   return database.update(videoAttempts).set({
     recoveryMetadata: sql`json_set(coalesce(${videoAttempts.recoveryMetadata}, '{}'),
-      '$.storageStartedAtMs', ${now.getTime()}, '$.storageCount', 0)`,
+      '$.storageStartedAtMs', ${now.getTime()}, '$.storageCount', 0,
+      '$.remoteOutput', json(${JSON.stringify(output ?? null)}), '$.inferenceSeconds', ${inferenceSeconds ?? null},
+      '$.outputAssetId', ${destination?.assetId ?? null}, '$.outputKey', ${destination?.key ?? null})`,
     attemptNumber: sql`case when ${attemptFence(lease, secondsOf(now))}
       then ${videoAttempts.attemptNumber} else -1 end`,
+  }).where(eq(videoAttempts.id, attemptId))
+}
+
+export function attemptObservation(database: Database, attemptId: string, lease: Lease, now: Date,
+  key: 'remoteOutput' | 'lastPollError' | 'lastStorageError', value: JsonObject | string | null) {
+  return database.update(videoAttempts).set({
+    recoveryMetadata: sql`json_set(coalesce(${videoAttempts.recoveryMetadata}, '{}'), ${'$.' + key}, json(${JSON.stringify(value)}))`,
+    attemptNumber: sql`case when ${attemptFence(lease, secondsOf(now))} then ${videoAttempts.attemptNumber} else -1 end`,
   }).where(eq(videoAttempts.id, attemptId))
 }
 
@@ -761,7 +781,7 @@ export async function insertOutputAndSucceed(
       hashAlgorithm: 'sha256',
       status: 'available',
       createdAt: input.now,
-    }),
+    }).onConflictDoNothing(),
     database.update(videoGenerations).set({
       status: 'succeeded',
       outputAssetId: input.assetId,
@@ -771,7 +791,15 @@ export async function insertOutputAndSucceed(
         when ${videoGenerations.userId} = ${input.userId}
          and ${videoGenerations.status} = 'storing'
          and ${videoGenerations.statusVersion} = ${input.expectedVersion}
-         and ${input.assetId} is not null
+         and exists (select 1 from video_assets a where a.id = ${input.assetId} and a.user_id = ${input.userId}
+           and a.kind = 'output_video' and a.status = 'available' and a.object_key = ${input.objectKey}
+           and a.content_type = ${input.contentType} and a.byte_size = ${input.byteSize}
+           and a.hash_algorithm = 'sha256' and a.content_hash = ${input.contentHash}
+           and (a.expires_at is null or a.expires_at > ${seconds}))
+         and not exists (select 1 from video_generations other where other.id != ${input.generationId}
+           and other.output_asset_id = ${input.assetId})
+         and exists (select 1 from video_credit_operations c where c.generation_id = ${input.generationId}
+           and c.operation_type = 'consume' and c.status = 'completed' and c.intended_quantity = ${videoGenerations.quotedCredits})
          and exists (
            select 1 from video_attempts
            where id = ${input.attemptId}
@@ -800,6 +828,10 @@ export async function insertOutputAndSucceed(
         else -1
       end`,
     }).where(eq(videoGenerations.id, input.generationId)),
+    database.update(videoAttempts).set({
+      recoveryMetadata: sql`json_remove(${videoAttempts.recoveryMetadata}, '$.remoteOutput')`,
+      leaseOwner: null, leaseToken: null, leaseUntil: null, updatedAt: input.now,
+    }).where(and(eq(videoAttempts.id, input.attemptId), eq(videoAttempts.leaseToken, input.lease.token))),
     database.update(videoOutbox).set({
       deliveryStatus: 'delivered',
       deliveredAt: input.now,

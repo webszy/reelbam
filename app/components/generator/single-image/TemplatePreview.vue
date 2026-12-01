@@ -20,8 +20,17 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'use-sample-image': []
+  'media-spec': [spec: { durationSeconds: number, resolution: string }]
 }>()
 
+const showExample = ref(false)
+watch(() => props.result?.generationId, () => { showExample.value = false })
+function mediaSpec(event: Event) {
+  const el = event.currentTarget as HTMLVideoElement
+  if (isCompleted.value && Number.isFinite(el.duration) && el.duration > 0 && el.videoWidth && el.videoHeight) {
+    emit('media-spec', { durationSeconds: el.duration, resolution: `${el.videoWidth} × ${el.videoHeight}` })
+  }
+}
 const videoEl = ref<HTMLVideoElement | null>(null)
 const isPlaying = ref(false)
 const videoRevealed = ref(false)
@@ -37,11 +46,11 @@ let rafId: number | undefined
 const isProcessing = computed(() =>
   props.state === 'payment_pending'
   || props.state === 'queued'
-  || props.state === 'generating',
+  || ['generating', 'saving', 'recovering', 'needs_review', 'preparing'].includes(props.state),
 )
 
 const isCompleted = computed(() =>
-  props.state === 'completed' && Boolean(props.result),
+  props.state === 'completed' && Boolean(props.result) && !showExample.value,
 )
 
 const activeVideoUrl = computed(() =>
@@ -49,11 +58,11 @@ const activeVideoUrl = computed(() =>
 )
 
 const activePosterUrl = computed(() =>
-  isCompleted.value && props.result?.posterUrl ? props.result.posterUrl : props.template.previewPosterUrl,
+  isCompleted.value ? props.result?.posterUrl : (!showExample.value && !props.template.previewVideoUrl && props.selectedImage?.previewUrl) || props.template.previewPosterUrl,
 )
 
 const aspectCss = computed(() => {
-  const ratioSource = isCompleted.value && props.result ? props.result.aspectRatio : props.template.aspectRatio
+  const ratioSource = props.template.aspectRatio
   const parts = ratioSource.split(':').map(Number)
   const w = parts[0]
   const h = parts[1]
@@ -63,6 +72,10 @@ const aspectCss = computed(() => {
 const processingLabel = computed(() => {
   switch (props.state) {
     case 'payment_pending': return 'PAYMENT PENDING'
+    case 'preparing': return 'PREPARING'
+    case 'saving': return 'SAVING'
+    case 'recovering': return 'RECOVERING'
+    case 'needs_review': return 'AWAITING REVIEW'
     case 'queued': return 'QUEUED'
     case 'generating': return 'GENERATING'
     default: return 'PROCESSING'
@@ -74,20 +87,18 @@ const topBadgeLabel = computed(() => {
     return isCompleted.value ? 'YOUR INPUT IMAGE' : 'SAMPLE PHOTO'
   }
   if (isCompleted.value) {
-    return props.result?.isPreviewMock ? 'GENERATED VIDEO · PREVIEW' : 'GENERATED VIDEO'
+    return props.result?.isPreviewMock ? 'GENERATED VIDEO · PREVIEW' : 'YOUR REEL'
   }
-  return 'TEMPLATE EXAMPLE'
+  if (props.template.previewVideoUrl) return 'TEMPLATE EXAMPLE'
+  return props.selectedImage && !showExample.value ? 'YOUR INPUT IMAGE' : 'REFERENCE PHOTO'
 })
 
 const comparisonPhotoUrl = computed(() => {
-  if (isCompleted.value && props.selectedImage) {
-    return props.selectedImage.previewUrl
-  }
+  if (isCompleted.value) return props.selectedImage?.previewUrl
   return props.template.sampleInputImage?.url
 })
 
-function cancelPendingReveal() {
-  const el = videoEl.value
+function cancelPendingReveal(el = videoEl.value) {
   if (el && frameCallbackId !== undefined && typeof el.cancelVideoFrameCallback === 'function') {
     el.cancelVideoFrameCallback(frameCallbackId)
   }
@@ -158,39 +169,14 @@ function togglePlayback() {
   }
 }
 
-watch([activeVideoUrl, isProcessing], ([, processing]) => {
-  viewingOriginalSample.value = false
-  cancelPendingReveal()
-  const el = videoEl.value
-  if (!el) return
-
-  if (processing) {
-    el.pause()
-    return
-  }
-
-  isPlaying.value = false
-  videoRevealed.value = false
-  loadFailed.value = false
-  manualPaused.value = false
-
-  nextTick(() => {
-    el.load()
-    if (!reducedMotion.value) {
-      void startPlayback()
-    }
-  })
-})
-
 onMounted(() => {
   reducedMotion.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  const el = videoEl.value
-  if (!el) return
 
   observer = new IntersectionObserver(([entry]) => {
-    if (!entry) return
+    const el = videoEl.value
+    if (!el || entry?.target !== el) return
     if (entry.isIntersecting) {
-      if (!reducedMotion.value && !manualPaused.value && !loadFailed.value && !isProcessing.value) {
+      if (!isCompleted.value && !reducedMotion.value && !manualPaused.value && !loadFailed.value && !isProcessing.value) {
         void startPlayback()
       }
     }
@@ -199,7 +185,17 @@ onMounted(() => {
     }
   }, { threshold: 0.25 })
 
-  observer.observe(el)
+  watch([videoEl, activeVideoUrl], ([el], previous) => {
+    observer?.disconnect()
+    if (previous?.[0] && previous[0] !== el) previous[0].pause()
+    cancelPendingReveal(previous?.[0] ?? el)
+    viewingOriginalSample.value = false
+    isPlaying.value = false
+    videoRevealed.value = false
+    loadFailed.value = false
+    manualPaused.value = false
+    if (el) observer?.observe(el)
+  }, { immediate: true, flush: 'post' })
 })
 
 onBeforeUnmount(() => {
@@ -215,7 +211,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <figure class="cinema-preview" :aria-label="isCompleted ? 'Generated video output' : 'Template video example'">
+  <figure class="cinema-preview" :aria-label="isCompleted ? 'Generated video output' : template.previewVideoUrl ? 'Template video example' : 'Portrait reference'">
     <!-- Cinema Frame: Viewport-bounded height, native aspect ratio, zero dimming -->
     <div class="cinema-frame" :style="{ aspectRatio: aspectCss }">
       <span class="corner corner-tl" aria-hidden="true" />
@@ -242,28 +238,32 @@ onBeforeUnmount(() => {
         <template v-else>
           <!-- Static poster in natural color -->
           <img
+            v-if="activePosterUrl"
             class="media-layer"
             :class="{ 'is-visible': !videoRevealed || loadFailed }"
             :src="activePosterUrl"
-            :srcset="!isCompleted ? template.previewPosterSrcset : undefined"
+            :srcset="activePosterUrl === template.previewPosterUrl ? template.previewPosterSrcset : undefined"
             sizes="(max-width: 859px) 74vw, 370px"
-            :alt="isCompleted ? `Generated result for ${template.name}` : `${template.name} example poster`"
+            :alt="isCompleted ? `Generated result for ${template.name}` : topBadgeLabel"
             fetchpriority="high"
             decoding="async"
           >
 
           <!-- Muted looping video in 100% natural brightness/contrast/saturation -->
           <video
+            v-if="activeVideoUrl"
             ref="videoEl"
             class="media-layer video-layer"
-            :class="{ 'is-visible': videoRevealed && !viewingOriginalSample && !loadFailed }"
+            :class="{ 'is-visible': (videoRevealed || !activePosterUrl) && !viewingOriginalSample && !loadFailed }"
             :src="activeVideoUrl"
             :poster="activePosterUrl"
             muted
-            loop
+            :loop="!isCompleted"
             playsinline
+            :controls="isCompleted"
             preload="metadata"
             :aria-label="isCompleted ? `Generated video for ${template.name}` : `${template.name} example video`"
+            @loadedmetadata="mediaSpec"
             @playing="onVideoPlaying"
             @pause="onVideoPause"
             @error="onVideoError"
@@ -282,13 +282,13 @@ onBeforeUnmount(() => {
 
           <!-- Graceful Video Error Notice -->
           <div v-if="loadFailed && !viewingOriginalSample" class="video-error-pill" role="status">
-            <span>Video unavailable · Showing still</span>
+            <span>{{ activePosterUrl ? 'Video unavailable · Showing still' : 'Video unavailable' }}</span>
             <button type="button" @click="togglePlayback">Retry</button>
           </div>
 
           <!-- Bottom-right Clean Play / Pause Control -->
           <button
-            v-if="!viewingOriginalSample"
+            v-if="activeVideoUrl && !isCompleted && !viewingOriginalSample"
             type="button"
             class="play-pause-btn"
             :aria-label="isPlaying ? 'Pause video' : 'Play video'"
@@ -337,6 +337,9 @@ onBeforeUnmount(() => {
         Use sample
       </button>
     </div>
+    <button v-if="state === 'completed' && result" type="button" class="sample-try-link" @click="showExample = !showExample">
+      {{ showExample ? 'Back to your reel' : template.previewVideoUrl ? 'View template example' : 'View reference photo' }}
+    </button>
   </figure>
 </template>
 
@@ -404,6 +407,10 @@ onBeforeUnmount(() => {
 
 .media-layer.is-visible {
   opacity: 1;
+}
+
+.is-result .media-layer {
+  object-fit: contain;
 }
 
 .video-layer {

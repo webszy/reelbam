@@ -18,7 +18,17 @@
       "migrations_dir": "drizzle"
     }
   ],
+  "services": [{ "binding": "VIDEO_ENGINE", "service": "reelbam-video-preview" }],
+  "r2_buckets": [{ "binding": "VIDEO_BUCKET", "bucket_name": "reelbam-video-preview" }],
+  "queues": { "producers": [{ "binding": "VIDEO_QUEUE", "queue": "reelbam-video-preview-jobs" }] },
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false }, "traces": { "enabled": false } },
   "vars": {
+    "ENABLE_REAL_VIDEO_GENERATION": "false",
+    "GENERATION_TEST_ONLY": "true",
+    "GENERATION_TEST_USER_IDS": "",
+    "GENERATION_MAX_CONCURRENT_TASKS": "1",
+    "GENERATION_DAILY_BUDGET_MICROS": "210000",
+    "GENERATION_MAX_TASK_COST_MICROS": "210000",
     "APP_ENVIRONMENT": "production",
     "APP_URL": "https://reelbam-preview.cycceme.workers.dev",
     "NUXT_PUBLIC_SITE_URL": "https://reelbam-preview.cycceme.workers.dev",

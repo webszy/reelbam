@@ -1,4 +1,4 @@
-import type { Capability, GenerationInput, GenerationMode } from '@reelbam/video-contracts'
+import type { Capability, GenerationInput, GenerationMode, GenerationParameters } from '@reelbam/video-contracts'
 import { frozenCopy, isNonBlank, isRecord } from './value.ts'
 
 export class VideoValidationError extends Error {
@@ -40,13 +40,18 @@ export function validateGenerationInput(value: unknown): GenerationInput {
   if (value.mode === 'text-to-video' || Object.hasOwn(value, 'prompt')) {
     if (!isNonBlank(value.prompt)) invalid('prompt', 'Prompt must be a non-empty string')
   }
-  const parameters = value.parameters
+  validateGenerationParameters(value.parameters)
+  return frozenCopy(value as unknown as GenerationInput)
+}
+
+export function validateGenerationParameters(parameters: unknown, partial = false): void {
   if (!isRecord(parameters)) invalid('parameters', 'Parameters are required')
   keys(parameters, ['durationSeconds', 'resolution', 'aspectRatio', 'seed', 'generateAudio'], 'parameters')
-  if (typeof parameters.durationSeconds !== 'number' || !Number.isSafeInteger(parameters.durationSeconds) || parameters.durationSeconds <= 0) {
+  if ((!partial || Object.hasOwn(parameters, 'durationSeconds')) && (typeof parameters.durationSeconds !== 'number'
+    || !Number.isSafeInteger(parameters.durationSeconds) || parameters.durationSeconds <= 0)) {
     invalid('parameters.durationSeconds', 'Duration must be a positive integer')
   }
-  if (!isNonBlank(parameters.resolution)) invalid('parameters.resolution', 'Resolution is required')
+  if ((!partial || Object.hasOwn(parameters, 'resolution')) && !isNonBlank(parameters.resolution)) invalid('parameters.resolution', 'Resolution is required')
   if (Object.hasOwn(parameters, 'aspectRatio') && !isNonBlank(parameters.aspectRatio)) {
     invalid('parameters.aspectRatio', 'Aspect ratio must be a non-empty string')
   }
@@ -56,7 +61,6 @@ export function validateGenerationInput(value: unknown): GenerationInput {
   if (Object.hasOwn(parameters, 'generateAudio') && typeof parameters.generateAudio !== 'boolean') {
     invalid('parameters.generateAudio', 'Audio option must be boolean')
   }
-  return frozenCopy(value as unknown as GenerationInput)
 }
 
 export function assertCapabilityDefinition(capability: Capability): void {
@@ -91,7 +95,11 @@ export function assertInputMatchesCapability(input: GenerationInput, capability:
   if (input.mode !== capability.mode) invalid('mode', 'Mode is unsupported by this capability')
   if (capability.prompt === 'required' && !isNonBlank(input.prompt)) invalid('prompt', 'This capability requires a Prompt')
   if (capability.prompt === 'unsupported' && input.prompt !== undefined) invalid('prompt', 'Prompt is unsupported')
-  const parameters = input.parameters
+  assertParametersMatchCapability(input.parameters, capability)
+}
+
+export function assertParametersMatchCapability(parameters: GenerationParameters, capability: Capability): void {
+  validateGenerationParameters(parameters)
   if (!capability.durationSeconds.includes(parameters.durationSeconds)) invalid('parameters.durationSeconds', 'Unsupported duration')
   if (!capability.resolutions.includes(parameters.resolution)) invalid('parameters.resolution', 'Unsupported resolution')
   const options = capability.optionalParameters

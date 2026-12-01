@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import type { PublicTemplate } from '~~/shared/templates'
+import type { ShowcaseTemplate } from '~~/shared/templates'
 
-const props = defineProps<{ templates: readonly PublicTemplate[], solo?: boolean }>()
+const props = defineProps<{ templates: readonly ShowcaseTemplate[], solo?: boolean }>()
 const cards = computed(() => props.templates.map(item => ({ item, ratio: mediaRatio(item) })))
 const uniform = computed(() => cards.value.every(card => card.ratio === cards.value[0]?.ratio))
 const activeId = ref<string | null>(null)
 let hover: MediaQueryList | undefined
 
-function mediaRatio({ posterWidth, posterHeight, generationOptions }: PublicTemplate) {
+function mediaRatio({ posterWidth, posterHeight, generationOptions }: ShowcaseTemplate) {
   if (posterWidth && posterHeight) return posterWidth / posterHeight
   const [width, height] = generationOptions.aspectRatio.split(':').map(Number)
   return width && height ? width / height : 1

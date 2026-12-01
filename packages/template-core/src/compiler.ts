@@ -31,7 +31,7 @@ function parsePrompt(promptTemplate: string): PromptPart[] {
 
 export function templatePromptVariables(promptTemplate: string, inputFields: readonly TemplateInputField[]): readonly string[] {
   assertTemplateInputFields(inputFields)
-  const fields = new Set(inputFields.map(field => field.key))
+  const fields = new Set(inputFields.filter(field => field.type !== 'image-asset').map(field => field.key))
   const variables = parsePrompt(promptTemplate).flatMap(part => 'variable' in part ? [part.variable] : [])
   if (variables.some(variable => !fields.has(variable))) {
     throw new TemplateEngineError('invalid_prompt', 'Prompt references an undeclared field')

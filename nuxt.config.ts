@@ -1,4 +1,5 @@
 import type { ModuleOptions } from '@clerk/nuxt'
+import { fileURLToPath } from 'node:url'
 
 const clerkConfigured = Boolean(process.env.NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim() && process.env.NUXT_CLERK_SECRET_KEY?.trim())
 const clerkModule: [string, ModuleOptions] = ['@clerk/nuxt', {
@@ -14,6 +15,13 @@ export default defineNuxtConfig({
   build: { transpile: ['@clerk/nuxt'] },
   css: ['~/assets/css/main.css'],
   nitro: { preset: 'cloudflare-module' },
+  hooks: {
+    'nitro:config'(config) {
+      if (!config.dev && config.preset === 'cloudflare-module') {
+        config.entry = fileURLToPath(new URL('./server/runtime/cloudflare-entry.mjs', import.meta.url))
+      }
+    },
+  },
   runtimeConfig: {
     creemPaymentEnabled,
     wrangler: { configPath: './wrangler.jsonc', persistDir: './.wrangler/state/v3' },
@@ -35,5 +43,6 @@ export default defineNuxtConfig({
     },
   },
   typescript: { strict: true, typeCheck: true },
+  icon: { clientBundle: { icons: ['lucide:film', 'lucide:play', 'lucide:download'] } },
   ui: { fonts: false, colorMode: false },
 })

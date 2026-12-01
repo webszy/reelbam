@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { listPublishedTemplates } from '~~/shared/templates'
+import { listShowcaseTemplates } from '~~/shared/templates'
 import { absoluteSiteUrl } from '~~/shared/template-seo'
 
 const config = useRuntimeConfig()
-const templates = listPublishedTemplates()
+const templates = listShowcaseTemplates()
 const categories = [...new Set(templates.map(item => item.category))].sort()
 const query = useState('template-library-query', () => '')
 const category = useState<string | null>('template-library-category', () => null)

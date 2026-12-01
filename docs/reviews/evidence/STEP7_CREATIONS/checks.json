@@ -1,0 +1,285 @@
+{
+  "stage": "Step 7 · Generator & My Creations",
+  "localAcceptance": "passed",
+  "templateSlug": "cinematic-portrait",
+  "baseCommit": "f84e5885d409cc45011c14accd7b61c7b8c1e948",
+  "workingTree": "Includes uncommitted Steps 1–7",
+  "browserRunCompletedAt": "2026-12-02T03:26:55+08:00",
+  "toolchain": {
+    "node": "v24.19.0",
+    "pnpm": "11.25.0",
+    "wrangler": "4.114.0",
+    "chrome": "158.0.8127.37",
+    "playwright": "1.62.1"
+  },
+  "testSuites": [
+    {
+      "command": "pnpm test:unit",
+      "tests": 182,
+      "pass": 182,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "command": "pnpm test:template",
+      "tests": 99,
+      "pass": 99,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "command": "pnpm test:video",
+      "tests": 35,
+      "pass": 35,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "command": "pnpm test:data",
+      "tests": 155,
+      "pass": 155,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "command": "pnpm test:video-engine",
+      "tests": 72,
+      "pass": 72,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "command": "pnpm test:video-fixture",
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "command": "pnpm test:video-browser",
+      "tests": 2,
+      "pass": 2,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    },
+    {
+      "command": "pnpm test:creation-browser",
+      "tests": 3,
+      "pass": 3,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0
+    }
+  ],
+  "testExecutions": 550,
+  "testCountNote": "各套件分别计数，Worker 与数据套件会复用部分用例。",
+  "projectChecks": [
+    {
+      "command": "pnpm lint",
+      "result": "passed_with_warning",
+      "errors": 0,
+      "warnings": 1,
+      "location": "app/components/home/RevolverStage.client.vue:171",
+      "rule": "vue/no-v-html",
+      "existing": true
+    },
+    {
+      "command": "pnpm typecheck",
+      "result": "passed"
+    },
+    {
+      "command": "pnpm typecheck:video",
+      "result": "passed"
+    },
+    {
+      "command": "pnpm typecheck:video-bindings",
+      "result": "passed"
+    },
+    {
+      "command": "pnpm db:check",
+      "result": "passed"
+    },
+    {
+      "command": "pnpm build",
+      "result": "passed"
+    },
+    {
+      "command": "pnpm exec wrangler deploy --dry-run --config wrangler.preview.jsonc",
+      "result": "passed"
+    },
+    {
+      "command": "pnpm exec wrangler deploy --dry-run --config workers/video-worker/wrangler.jsonc --env preview",
+      "result": "passed"
+    },
+    {
+      "command": "git diff --check",
+      "result": "passed"
+    }
+  ],
+  "buildNotes": [
+    "Nuxt 构建输出客户端与服务端 PLUGIN_TIMINGS 耗时提示。",
+    "已从生成的客户端图标集合核验 lucide:film、lucide:play、lucide:download。"
+  ],
+  "browserEnvironment": {
+    "runner": "Playwright / Chrome headless",
+    "application": "Nuxt Cloudflare production build",
+    "localServices": [
+      "ReelBam video h3 routes",
+      "D1",
+      "Queue",
+      "R2",
+      "Video Worker",
+      "Ledger"
+    ],
+    "fixtures": [
+      "登录使用测试 Cookie 和 Nuxt 会话状态。/api/me 测试路由从本地 Ledger 读取余额。",
+      "fal 提交、状态、结果及 CDN 响应由本地 fixture 提供。",
+      "浏览器屏蔽外站 HTTP 请求。每个视口创建独立的数据库和桶。"
+    ],
+    "touchEmulated": [
+      "tablet",
+      "mobile"
+    ],
+    "prefersReducedMotion": "reduce"
+  },
+  "browserRuns": [
+    {
+      "device": "desktop",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "uploads": 3,
+      "creates": 3,
+      "fixtureSubmissions": 3,
+      "remainingTestCredits": 0,
+      "realProviderCalls": 0
+    },
+    {
+      "device": "tablet",
+      "viewport": {
+        "width": 900,
+        "height": 1180
+      },
+      "uploads": 2,
+      "creates": 2,
+      "fixtureSubmissions": 2,
+      "remainingTestCredits": 13,
+      "realProviderCalls": 0
+    },
+    {
+      "device": "mobile",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "uploads": 2,
+      "creates": 2,
+      "fixtureSubmissions": 2,
+      "remainingTestCredits": 13,
+      "realProviderCalls": 0
+    }
+  ],
+  "browserAssertions": [
+    "访客选图、登录回跳、恢复草稿，上传和生成均需主动操作。",
+    "上传断网后重试，刷新恢复私有输入，上传后及任务结果和失败页面的源图均可解码为 320 × 320。",
+    "受理后按 Task ID 恢复，状态查询断网可重试，保存中不能下载，离开页面后 Worker 继续执行。",
+    "从作品库打开任务，验证单个播放器、原生播放与拖动、同源下载和 Create again。",
+    "模型拒绝后核对 Ledger 返还，普通账户与额度不足时限制生成，其他账户无法查看作品。",
+    "桌面额外验证同模板多任务、23 条记录分页失败后重试，以及媒体恢复后原任务继续可用。"
+  ],
+  "media": {
+    "source": "synthetic H.264 MP4 fixture",
+    "decodedWidth": 160,
+    "decodedHeight": 90,
+    "durationSeconds": 1,
+    "seekSeconds": 0.7,
+    "rangeStatus": 206,
+    "bytes": 1932,
+    "downloadSha256": "665cc61f99b795554a96a73f9b7e3a6c61c91874501111f6c1d874076f6c4e29"
+  },
+  "screenshots": [
+    {
+      "file": "desktop-entry.png",
+      "sha256": "6c696dff1763205001976f80a8c4bfbbf1668f24e633df488b782401389db7dc"
+    },
+    {
+      "file": "desktop-failure.png",
+      "sha256": "97ff322eb5a5ff95e8b38941f57a00f216b351c2c15e2d7bfa82f781cbea45b2"
+    },
+    {
+      "file": "desktop-library.png",
+      "sha256": "b39aea495994fc5189112cc6460ba56286573d21fa35c43cd1ae3bbbd57158c6"
+    },
+    {
+      "file": "desktop-result.png",
+      "sha256": "d30d495bd15c624c15729210fdb941dcbbab44d94006e9e5eda080eaba36ae23"
+    },
+    {
+      "file": "desktop-saving.png",
+      "sha256": "3fb30ac634a8aa0681ad0d2d87aa32871998977cf3b3ec0d1dedf423e9b82318"
+    },
+    {
+      "file": "desktop-upload.png",
+      "sha256": "1f2a1ca9bc5c4002d4677d90158ee60377338d9fdead2e7c397842cd6235e754"
+    },
+    {
+      "file": "mobile-entry.png",
+      "sha256": "765e3436fd25ce1450ac64970622f4d7cc64d2ef9b80fd6198a42551499e280e"
+    },
+    {
+      "file": "mobile-failure.png",
+      "sha256": "bb2c7e3c9c4d697787d7806bbe30fa07750c6cf721508cee1fc3ad87718a01a3"
+    },
+    {
+      "file": "mobile-library.png",
+      "sha256": "85351d99ec366660f83719fa25a003ca2f93694c617d9953c0701aaf8355845c"
+    },
+    {
+      "file": "mobile-result.png",
+      "sha256": "09a73097eae2de8e8881ec2e74dc8d0c9703d689a972e02b15886e0b1eb6af91"
+    },
+    {
+      "file": "mobile-saving.png",
+      "sha256": "4ac2a6d1112b17b82daffcc784cb67ae8a2df4e3b35c91c131c5510f249285e1"
+    },
+    {
+      "file": "mobile-upload.png",
+      "sha256": "1a8ea1c8454551ffd3d4a7cd16e84c2293fa2b53cc222375492eb76e16dfbfd1"
+    },
+    {
+      "file": "tablet-upload.png",
+      "sha256": "467e8caa19f02ef404a90ee91d0b8d15492e080d54e573486ba13ab91dbe6129"
+    }
+  ],
+  "realPreview": {
+    "status": "pending",
+    "realFalSubmissions": 0,
+    "localFalKeyConfigured": false,
+    "remoteSecretStatus": "unverified",
+    "productionDeployments": 0,
+    "realPayments": 0,
+    "previewMedia": "static reference photo",
+    "pending": [
+      "真实 Clerk OAuth 会话",
+      "已授权的测试照片及单次模型预算",
+      "隔离 Preview 上的真实 fal 成片、质量与账单",
+      "真机 Safari 和系统保存交互"
+    ]
+  }
+}

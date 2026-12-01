@@ -1,6 +1,10 @@
-# Nuxt SaaS Starter
+# ReelBam
 
-从现有项目抽取的通用基础模板：Nuxt 4 + Clerk + Creem + GA4 + Cloudflare Worker + D1。没有复制原项目的密钥、域名、云资源 ID、商品 ID 或用户数据。
+ReelBam 是基于 Nuxt 4、Clerk 和 Cloudflare 的视频模板平台。Night Walk v2 已接入单图生成任务，授权测试账户可以使用测试 Credits 提交五秒 Kling 动画。真实推理默认关闭。多供应商配置、开发命令、Preview 资源、恢复流程及单次付费验证步骤见[视频引擎开发指南](docs/VIDEO_ENGINE_V01.md)。模型映射、图片访问及迁移验收见 [Step 4 报告](docs/reviews/STEP4_MODEL_MAPPERS_AND_INPUT_ASSETS.md)。[v0.1 验收记录](docs/reviews/VIDEO_ENGINE_V01.md)
+
+私有视频转存、故障恢复、Range 播放及 Chrome 下载的验收结果见 [Step 5 报告](docs/reviews/STEP5_REMOTE_VIDEO_OUTPUT.md)。
+
+Cinematic Portrait 已接入 `/templates/cinematic-portrait`，本地验收通过，首次真实 fal 推理待执行。[Step 6 报告](docs/reviews/STEP6_CINEMATIC_PORTRAIT.md) · [单次 Preview 测试](docs/CINEMATIC_PORTRAIT_SMOKE.md) · [新增模板指南](docs/VIDEO_TEMPLATE_GUIDE.md)
 
 ## 已保留
 
@@ -11,7 +15,7 @@
 - GA4 已接入 `G-SNYP5DWY31`，首次页面就绪及 Nuxt 页面切换后上报 pageview；地址中的查询参数和 hash 不参与上报。
 - D1 + Drizzle 初始迁移、离线可展示的页面、Worker 本地预览及部署脚本。
 
-已移除搜索、报告/PDF、R2、Queues、匿名免费额度、OpenWebNinja、Turnstile、Meta Pixel/CAPI、客服、通知中心及原站品牌资源。未引用的 Element Plus 等依赖也已清理。
+视频任务使用 Cloudflare Queues，私有图片和生成的视频使用 R2，任务、资产元数据和 Credits 账本使用同一环境的 D1。
 
 ## 本地启动
 
@@ -51,7 +55,7 @@ D1 用户通过受保护 API 中的 `ensureLocalUser` 按需同步；`/api/me` �
 三个套餐都是一次性充值。模板按自己的规则消耗通用 Credits。`single_generation` 的六个预设键为 `generation_199`、`generation_299`、`generation_399`、`generation_499`、`generation_699` 和 `generation_999`，对应 USD 1.99、2.99、3.99、4.99、6.99 和 9.99。多个模板可以选同一个键。
 
 - **调整商品**。修改商品条目的名称、金额、币种、数量、有效期、目录启用状态或排序，运行 `pnpm db:seed:generate` 并提交生成的 `database/catalog.sql`。在目标环境应用种子后，服务端会逐项校验目录、数据库和 Creem 上的金额。重复执行种子会同步商品定义，保留各环境已有的 Creem 映射和价格启用状态。
-- 在 `shared/templates.ts` 调整模板的 `pricing.creditCost` 或 `pricing.singleGeneration.{enabled,productKey}`，并递增 `pricing.revision`。唯一已发布的模板 Night Walk 使用 6 秒、720p、13 Credits，单次价指向 `generation_199`。首页和模板库直接打开 `/templates/night-walk` 的单图生成器。首页占位作品进入 `/demo_templates?template=<slug>`，可查看各自的概念图并试选照片。
+- Night Walk 的测试售价为 13 Credits，单次展示价为 USD 1.99。调整模板售价时更新 `shared/templates.ts` 中的覆盖值与 `pricing.revision`。Night Walk 的原有展示片约六秒，测试生成固定五秒，保留源图构图。`/templates/night-walk` 是带 `noindex` 的工程预览，正式目录只选取 `published` 模板。
 - 充值订单在创建时保存内部键、Creem 商品 ID、金额、币种、Credits 数量和有效期。验签回调按订单快照发放并记录实付金额。新版订单回调省略实付金额时，会向 Creem 查询同一笔 Checkout。已有订单继续使用购买时的权益，包括早期的 5、10、30 Credits 及现行的 50、100、300 Credits。使用同一幂等键和同一套餐的任一编码重试都会返回原订单的处理结果。
 
 ## Creem 映射与上线顺序
@@ -69,7 +73,7 @@ pnpm exec wrangler d1 execute DB --local --file /absolute/path/to/your-products.
 
 支付成功回跳页展示本地订单状态。Credits 由验签并匹配订单的 `checkout.completed` 回调发放。`refund.created` 处理 Creem 已发起的退款，`dispute.created` 记录已开启的争议。
 
-**单次生成进度**。模板页从配置展示两种报价，当前可以在浏览器中免费预览、替换和移除所选照片。`server/templates/engine.ts` 为可解析的模板提供账本兼容的 Credits 报价和绑定模板版本、规范化输入、模型、生成参数及一次成功生成的单次报价。正式模型和公开任务提交入口就绪后，还需接通模板专属订单、付款后发放单次权益、任务占用、成功核销和技术失败返还，并用同一订单和任务键保证重试幂等。映射单次商品 ID 本身不会开放收款。
+模板页展示两种商业报价，实际提交由单独的授权测试按钮发起。测试任务经过现有 Credits 账本和视频 Worker，成功后可在 `/my-creations` 播放和下载。单次付款、模板专属订单和付款后的权益核销留待支付阶段开发。
 
 <details>
 <summary>V1 计费变更文件清单</summary>

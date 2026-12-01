@@ -1,4 +1,6 @@
 import type { JsonObject } from '@reelbam/video-contracts/internal'
+import type { GenerationOutput } from '../../../video-core/src/provider.ts'
+import { OUTPUT_LIMITS, type OutputPersistenceContext, type StoredVideoObject } from './output.ts'
 
 export const VIDEO_STEP_ID = 'generate'
 export const VIDEO_MESSAGE_VERSION = 1
@@ -31,9 +33,12 @@ export interface VideoQueueSender {
 }
 
 export interface VideoObjectStore {
+  persistRemote?(context: OutputPersistenceContext, output: GenerationOutput, trustedUrl: (url: string) => URL): Promise<{
+    byteSize: number, contentHash: string, downloadDurationMs: number, storageDurationMs: number, recovered: boolean
+  }>
   /** Create only. Existing bytes must never be overwritten, even by a stale worker. */
   put(key: string, body: Uint8Array, contentType: string, contentHash: string): Promise<void>
-  head(key: string): Promise<{ readonly byteSize: number, readonly contentType: string, readonly contentHash: string } | null>
+  head(key: string): Promise<StoredVideoObject | null>
   delete(key: string): Promise<void>
   list?(prefix: string, limit: number, cursor?: string): Promise<{
     readonly objects: readonly { readonly key: string, readonly uploadedAtMs: number }[]
@@ -41,7 +46,7 @@ export interface VideoObjectStore {
   }>
 }
 
-export interface VideoLimits {
+export interface VideoLimits extends Readonly<typeof OUTPUT_LIMITS> {
   readonly outboxMaxDeliveries: number
   readonly maxSubmitAttempts: number
   readonly maxPolls: number
@@ -50,9 +55,11 @@ export interface VideoLimits {
   readonly leaseMs: number
   readonly maintenanceLimit: number
   readonly pollDelaySeconds: number
+  readonly pollMaxDelaySeconds: number
 }
 
 export const DEFAULT_LIMITS: VideoLimits = {
+  ...OUTPUT_LIMITS,
   outboxMaxDeliveries: OUTBOX_MAX_DELIVERIES,
   maxSubmitAttempts: MAX_SUBMIT_ATTEMPTS,
   maxPolls: MAX_POLLS,
@@ -61,6 +68,7 @@ export const DEFAULT_LIMITS: VideoLimits = {
   leaseMs: LEASE_MS,
   maintenanceLimit: MAINTENANCE_LIMIT,
   pollDelaySeconds: 1,
+  pollMaxDelaySeconds: 300,
 }
 
 const EVENT_TYPES: readonly VideoOutboxEventType[] = ['start_submission', 'poll_status', 'store_output']
