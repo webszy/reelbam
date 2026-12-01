@@ -30,6 +30,7 @@ import { OutputPersistenceError, verifyRemoteObject, type OutputPersistenceConte
 type GenerationRow = NonNullable<Awaited<ReturnType<typeof readGeneration>>>
 type AttemptRow = Awaited<ReturnType<typeof readAttempts>>[number]
 type Outcome = 'ack' | 'retry'
+class AttemptLeaseLost extends Error {}
 
 export interface VideoEngineDeps {
   readonly database: Database
@@ -86,20 +87,36 @@ export async function handleVideoMessage(
   if (message.attemptId && message.attemptId !== latest?.id) return 'ack'
   if (message.eventType !== eventFor(generation)) return 'ack'
 
-  const lease = newLease(deps, nowOf(deps))
   let outcome: Outcome
   if (generation.status === 'queued' || generation.status === 'submitting') {
-    outcome = await submitStep(deps, generation, latest, lease)
+    outcome = await submitStep(deps, generation, latest)
   }
-  else if (generation.status === 'submission_unknown') outcome = await recoverStep(deps, generation, latest, lease)
-  else if (generation.status === 'processing') outcome = await pollStep(deps, generation, latest, lease)
-  else if (generation.status === 'storing') outcome = await storeStep(deps, generation, latest, lease)
-  else outcome = 'ack'
+  else {
+    const lease = newLease(deps, nowOf(deps))
+    if (generation.status === 'submission_unknown') outcome = await recoverStep(deps, generation, latest, lease)
+    else if (generation.status === 'processing') outcome = await pollStep(deps, generation, latest, lease)
+    else if (generation.status === 'storing') outcome = await storeStep(deps, generation, latest, lease)
+    else outcome = 'ack'
+  }
   if (outcome === 'ack') await retireObsoleteOutbox(deps.database, generation.id, nowOf(deps))
   return outcome
 }
 
-async function submitStep(deps: VideoEngineDeps, generation: GenerationRow, attempt: AttemptRow | null, lease: Lease): Promise<Outcome> {
+async function submitStep(deps: VideoEngineDeps, generation: GenerationRow, attempt: AttemptRow | null): Promise<Outcome> {
+  if (attempt?.leaseUntil && attempt.leaseUntil > nowOf(deps)) return 'retry'
+  let assets: ProviderAssets | null = null
+  let inputError = 'generation_disabled'
+  // Input validation can outlive a lease. Only claim the dispatch attempt once the assets are ready.
+  if (generation.routeSnapshot.execution && (!attempt || !unresolved(attempt))) {
+    try { assets = await deps.authorizeInput?.(generation, nowOf(deps)) ?? null }
+    catch (error) {
+      if (!(error instanceof ProviderError) || error.code !== 'invalid_input') throw error
+      inputError = error.code
+    }
+  }
+  const claimTime = nowOf(deps)
+  if (generation.status === 'queued' && claimTime >= generation.deadlineAt) return settleDeadline(deps, generation, attempt)
+  const lease = newLease(deps, claimTime)
   if (!attempt || attempt.acceptanceStatus === 'rejected') {
     if (generation.status !== 'queued') return moveNeedsReview(deps, generation, 'attempt_state_inconsistent')
     if (attempt && attempt.attemptNumber >= limits(deps).maxSubmitAttempts) return moveNeedsReview(deps, generation, 'submit_budget_exhausted')
@@ -128,7 +145,7 @@ async function submitStep(deps: VideoEngineDeps, generation: GenerationRow, atte
   if (attempt.acceptanceStatus === 'accepted' && attempt.providerRequestId) {
     return resumeAccepted(deps, generation, attempt, lease)
   }
-  if (metaString(attempt.recoveryMetadata, 'phase') === 'dispatch_started' || attempt.acceptanceStatus === 'unknown') {
+  if (unresolved(attempt)) {
     const moved = await advanceGeneration(deps.database, {
       ...advanceInput(generation, attempt, lease, nowOf(deps)), event: 'submission_unknown',
     })
@@ -138,16 +155,8 @@ async function submitStep(deps: VideoEngineDeps, generation: GenerationRow, atte
   const adapter = adapterFor(deps, generation.routeSnapshot)
   if (!adapter) return moveNeedsReview(deps, generation, 'provider_adapter_missing', attempt, lease)
   const now = nowOf(deps)
-  if (now >= generation.deadlineAt) return moveNeedsReview(deps, generation, 'deadline_unconfirmed', attempt, lease)
-  let assets: ProviderAssets | null = null
-  if (generation.routeSnapshot.execution) {
-    try { assets = await deps.authorizeInput?.(generation, now) ?? null }
-    catch (error) {
-      if (error instanceof ProviderError && error.code === 'invalid_input') return persistRejected(deps, generation, attempt, lease, error.code)
-      throw error
-    }
-    if (!assets) return persistRejected(deps, generation, attempt, lease, 'generation_disabled')
-  }
+  if (now >= generation.deadlineAt) return persistRejected(deps, generation, attempt, lease, 'deadline_reached')
+  if (generation.routeSnapshot.execution && !assets) return persistRejected(deps, generation, attempt, lease, inputError)
   const started = await commitVideoBatch(deps.database, [
     checkpoint(deps, generation, attempt, lease, now),
     dispatchStartedStatement(deps.database, { attemptId: attempt.id, lease, submissionKey: attempt.submitKey, now }),
@@ -303,9 +312,10 @@ async function pollStep(deps: VideoEngineDeps, generation: GenerationRow, attemp
     status = await adapter.getStatus({
       providerId: attempt.providerId, providerModelId: generation.routeSnapshot.providerModelId,
       adapterVersion: generation.routeSnapshot.adapterVersion, jobId: attempt.providerRequestId, metadata,
-    }, generation.routeSnapshot)
+    }, generation.routeSnapshot, saveProviderMetadata(deps, attempt, lease))
   }
   catch (error) {
+    if (error instanceof AttemptLeaseLost) return 'retry'
     if (!(error instanceof ProviderError)) throw error
     if (error.code === 'provider_result_expired' && attempt.recoveryMetadata?.lastPollError === error.code) {
       await recordCost(deps, attempt, { kind: 'unknown' }, nowOf(deps))
@@ -396,7 +406,10 @@ async function storeStep(deps: VideoEngineDeps, generation: GenerationRow, attem
         if (count > 0 && metadata) {
           const handle = { jobId: attempt.providerRequestId, providerId: attempt.providerId, metadata,
             providerModelId: context.providerModelId, adapterVersion: generation.routeSnapshot.adapterVersion }
-          const refreshed = await adapter.getStatus(handle, generation.routeSnapshot).catch(() => null)
+          const refreshed = await adapter.getStatus(handle, generation.routeSnapshot, saveProviderMetadata(deps, attempt, lease)).catch(error => {
+            if (error instanceof AttemptLeaseLost) throw error
+            return null
+          })
           if (refreshed?.state === 'completed' && refreshed.output.kind === 'remote') {
             remote = refreshed.output
             const saved = await commitVideoBatch(deps.database, [attemptObservation(deps.database, attempt.id, lease, nowOf(deps), 'remoteOutput', remote)])
@@ -429,6 +442,7 @@ async function storeStep(deps: VideoEngineDeps, generation: GenerationRow, attem
     }
   }
   catch (error) {
+    if (error instanceof AttemptLeaseLost) return 'retry'
     const code = error instanceof OutputPersistenceError ? error.code : 'storage_unavailable'
     console.warn(JSON.stringify({ event: 'video_output_failed', ...fields, storageResult: 'failed',
       outputPersistenceAttempt: reserved ? count + 1 : count, errorCode: code,
@@ -616,6 +630,14 @@ async function recordCost(deps: VideoEngineDeps, attempt: AttemptRow, cost: Prov
 function checkpoint(deps: VideoEngineDeps, generation: GenerationRow, attempt: AttemptRow, lease: Lease, now: Date) {
   return generationCheckpoint(deps.database, { generationId: generation.id, expectedVersion: generation.statusVersion,
     status: generation.status, attemptId: attempt.id, lease, now })
+}
+function saveProviderMetadata(deps: VideoEngineDeps, attempt: AttemptRow, lease: Lease) {
+  return async (metadata: JsonObject) => {
+    const result = await commitVideoBatch(deps.database, [
+      attemptObservation(deps.database, attempt.id, lease, nowOf(deps), 'providerMetadata', metadata),
+    ])
+    if (result === 'conflict') throw new AttemptLeaseLost()
+  }
 }
 function advanceInput(generation: GenerationRow, attempt: AttemptRow, lease: Lease, now: Date) {
   return { generationId: generation.id, userId: generation.userId, fromStatus: generation.status,

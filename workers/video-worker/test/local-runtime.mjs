@@ -45,8 +45,10 @@ export async function migrate(binding, beforeAssetMigration) {
     }
   }
   await beforeAssetMigration?.()
-  const migration = readFileSync(join(root, 'drizzle/0006_input_asset_management.sql'), 'utf8')
-  await binding.batch(migration.split('--> statement-breakpoint').filter(sql => sql.trim()).map(sql => binding.prepare(sql)))
+  for (const file of ['0006_input_asset_management.sql', '0007_output_availability.sql']) {
+    const migration = readFileSync(join(root, 'drizzle', file), 'utf8')
+    await binding.batch(migration.split('--> statement-breakpoint').filter(sql => sql.trim()).map(sql => binding.prepare(sql)))
+  }
 }
 
 export async function seed(database, quantity = 10, sourceId = 'runtime-test') {

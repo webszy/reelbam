@@ -65,6 +65,7 @@ test('terminal status still requires successful result; missing optional metadat
   for (const [status, result, expected] of [
     [{ error_type: 'content_policy_violation' }, null, 'failed'],
     [{ error: 'Request cancelled' }, null, 'failed'],
+    [{}, Response.json({ detail: 'Unsupported input format' }, { status: 400 }), 'failed'],
     [{}, Response.json({ detail: 'invalid image' }, { status: 422 }), 'failed'],
     [{}, Response.json({ video: {} }), 'failed'],
     [{}, Response.json({ video: { url: video } }), 'completed'],
@@ -75,6 +76,31 @@ test('terminal status still requires successful result; missing optional metadat
     const observed = await f.adapter.getStatus(submit.handle, f.snapshot)
     assert.equal(observed.state, expected)
     if (observed.state === 'completed') assert.deepEqual(observed.output, { kind: 'remote', url: video })
+  }
+})
+
+test('a result URL learned from status survives an interrupted read and cannot switch request identity', async () => {
+  const f = fixture([
+    Response.json({ ...accepted, response_url: null }),
+    Response.json({ ...accepted, status: 'COMPLETED' }), new Error('result interrupted'),
+    Response.json({ ...accepted, status: 'COMPLETED', response_url: `${resultUrl}-other` }),
+    Response.json({ video: { url: video } }),
+  ])
+  const out = await f.adapter.submit(f.submission)
+  assert.ok(out.kind === 'accepted')
+  let handle = out.handle
+  await assert.rejects(f.adapter.getStatus(handle, f.snapshot, async metadata => { handle = { ...handle, metadata } }),
+    (error: unknown) => error instanceof ProviderError && error.code === 'provider_timeout')
+  assert.equal(handle.metadata.response_url, resultUrl)
+  assert.equal((await f.adapter.getStatus(handle, f.snapshot)).state, 'completed')
+  assert.deepEqual(f.calls.slice(1).map(call => call.url), [accepted.status_url, resultUrl, accepted.status_url, resultUrl])
+
+  for (const response_url of [`${resultUrl}-other`, `https://other.example/requests/${req}`]) {
+    const g = fixture([Response.json({ ...accepted, response_url: null }), Response.json({ ...accepted, status: 'COMPLETED', response_url })])
+    const job = await g.adapter.submit(g.submission)
+    assert.ok(job.kind === 'accepted')
+    await assert.rejects(g.adapter.getStatus(job.handle, g.snapshot), (error: unknown) => error instanceof ProviderError && error.code === 'invalid_result')
+    assert.equal(g.calls.length, 2)
   }
 })
 

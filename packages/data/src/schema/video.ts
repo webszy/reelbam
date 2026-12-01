@@ -105,6 +105,7 @@ export const videoAssets = sqliteTable(
     contentHash: text('content_hash').notNull(),
     hashAlgorithm: text('hash_algorithm').notNull(),
     status: text('status', { enum: videoAssetStatuses }).notNull(),
+    outputUnavailable: integer('output_unavailable', { mode: 'boolean' }).notNull().default(false),
     createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
     expiresAt: integer('expires_at', { mode: 'timestamp' }),
   },

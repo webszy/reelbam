@@ -12,6 +12,7 @@ export function useTemplateVideo(slug: string) {
   const router = useRouter()
   const creationId = computed(() => typeof route.query.creation === 'string' ? route.query.creation : null)
   const pending = ref<PendingVideo | null>(null)
+  const canDiscardPending = ref(false)
   const access = ref<GenerationAccess | null>(null)
   const busy = ref(false)
   const error = ref('')
@@ -25,9 +26,18 @@ export function useTemplateVideo(slug: string) {
   let quoteRequest = 0
   let request: AbortController | undefined
 
-  function remember(value: PendingVideo | null) {
+  function savePending(value: PendingVideo) {
+    const key = storageKey()
+    writeDraft(key, value)
+    const saved = readDraft<PendingVideo>(key)
+    if (saved?.key !== value.key || saved.assetId !== value.assetId) return false
     pending.value = value
-    writeDraft(storageKey(), value)
+    return true
+  }
+  function forgetPending() {
+    writeDraft(storageKey(), null)
+    pending.value = null
+    canDiscardPending.value = false
   }
   async function quote() {
     const revision = ++quoteRequest
@@ -49,15 +59,20 @@ export function useTemplateVideo(slug: string) {
   async function show(id: string, epoch: number, found: PendingVideo) {
     if (epoch !== session || pending.value?.key !== found.key || (creationId.value && creationId.value !== id)) return
     await router.replace({ query: { ...route.query, creation: id } })
-    if (epoch === session && pending.value?.key === found.key) {
-      remember(null)
-      void refreshBalance(true)
+    if (epoch !== session || pending.value?.key !== found.key) return
+    if (router.currentRoute.value.query.creation !== id) {
+      error.value = 'Your task was accepted. Recover the existing request to open it.'
+      return
     }
+    forgetPending()
+    void refreshBalance(true)
   }
   async function lookup(attempt: PendingVideo, epoch: number) {
+    canDiscardPending.value = false
     const found = await $fetch('/api/video/generations/lookup', { headers: { 'idempotency-key': attempt.key },
       signal: AbortSignal.any([request!.signal, AbortSignal.timeout(12000)]), retry: 0 })
     if (found.id) await show(found.id, epoch, attempt)
+    else if (found.id === null && epoch === session && pending.value?.key === attempt.key && !creationId.value) canDiscardPending.value = true
     return found.id
   }
   async function recover() {
@@ -67,7 +82,7 @@ export function useTemplateVideo(slug: string) {
     error.value = ''
     try {
       const found = await lookup(pending.value, epoch)
-      if (!found && epoch === session) error.value = 'No accepted task was found. You can confirm the same request again.'
+      if (!found && epoch === session) error.value = 'No accepted task was found for this request.'
     }
     catch { if (epoch === session) error.value = 'Could not check this request. Check your connection and recover it again.' }
     finally { if (epoch === session) busy.value = false }
@@ -79,16 +94,24 @@ export function useTemplateVideo(slug: string) {
     const displayedQuote = access.value.quoteTag
     busy.value = true
     error.value = ''
+    let submitting = false
     try {
       if (pending.value && await lookup(pending.value, epoch)) return
+      if (epoch !== session || creationId.value) return
       const latest = await quote()
       if (epoch !== session || !latest?.enabled || creationId.value) return
       if (!latest.quoteTag || latest.quoteTag !== displayedQuote || latest.creditCost !== displayedCost) { error.value = 'The price changed. Review the updated quote and confirm again.'; return }
       const attempt = pending.value ?? { key: crypto.randomUUID(), assetId: photo.assetId.value! }
-      remember(attempt)
+      if (!savePending(attempt)) {
+        error.value = 'Enable browser storage to save this request before starting generation.'
+        return
+      }
+      canDiscardPending.value = false
       trackCreation('generation_requested', slug)
+      submitting = true
       const created = await $fetch('/api/video/generations', { method: 'POST', retry: 0, signal: AbortSignal.any([request!.signal, AbortSignal.timeout(20000)]),
         headers: { 'idempotency-key': attempt.key, 'if-match': latest.quoteTag }, body: { templateSlug: slug, imageAssetId: attempt.assetId } })
+      submitting = false
       if (epoch !== session) return
       await show(created.id, epoch, attempt)
     }
@@ -96,8 +119,8 @@ export function useTemplateVideo(slug: string) {
       if (epoch !== session) return
       const result = cause as { statusCode?: number, data?: { statusMessage?: string } }
       const reason = result.data?.statusMessage
-      if ([400, 403, 409, 412, 413, 415, 422].includes(result.statusCode ?? 0)) {
-        remember(null)
+      if (submitting && [400, 403, 409, 412, 413, 415, 422].includes(result.statusCode ?? 0)) {
+        forgetPending()
         if (reason === 'Image unavailable') photo.reset()
         error.value = result.statusCode === 412 ? 'The price changed. Review the updated quote and confirm again.'
           : reason === 'Insufficient test credits' ? 'Insufficient test Credits for this generation.'
@@ -109,6 +132,12 @@ export function useTemplateVideo(slug: string) {
       else error.value = 'Could not confirm the submission. Recover the existing request to check its status.'
     }
     finally { if (epoch === session) busy.value = false }
+  }
+  function discardPending() {
+    if (busy.value || creationId.value || !pending.value || !canDiscardPending.value) return
+    forgetPending()
+    photo.reset()
+    error.value = ''
   }
   async function reset() {
     if (busy.value) return
@@ -128,6 +157,7 @@ export function useTemplateVideo(slug: string) {
       access.value = null
       busy.value = false
       error.value = ''
+      canDiscardPending.value = false
       pending.value = owner ? readDraft<PendingVideo>(storageKey()) : null
       void photo.restore(owner, previous)
       if (!owner) return
@@ -141,5 +171,5 @@ export function useTemplateVideo(slug: string) {
   })
   onBeforeUnmount(() => { session++; request?.abort() })
   return { ...photo, reset, access, user, credits, task, taskError, check: tracking.check, creationId, pending,
-    inputLocked, busy, error, start, recover, quote }
+    inputLocked, busy, error, start, recover, canDiscardPending, discardPending, quote }
 }

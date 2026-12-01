@@ -9,7 +9,7 @@ const g = videoGenerations
 const debit = alias(videoCreditOperations, 'debit')
 const refund = alias(videoCreditOperations, 'refund')
 const fields = { id: g.id, inputAssetId: g.imageAssetId, templateSlug: g.templateSlug, title: g.templateTitle, createdAt: g.createdAt,
-  status: g.status, phase: g.providerPhase, error: g.errorCode, asset: videoAssets.id,
+  status: g.status, phase: g.providerPhase, error: g.errorCode, asset: videoAssets.id, outputUnavailable: videoAssets.outputUnavailable,
   key: videoAssets.objectKey, size: videoAssets.byteSize, hash: videoAssets.contentHash,
   width: videoAssets.width, height: videoAssets.height, durationMs: videoAssets.durationMs,
   charged: debit.spendableQuantity, restored: refund.spendableQuantity }
@@ -37,7 +37,20 @@ function failure(code: string | null): [Creation['errorCategory'], string] {
   return ['generation_failed', 'The video could not be created.']
 }
 
-async function publicCreation(row: Awaited<ReturnType<typeof creationQuery>>[number], bucket?: VideoReadBucket): Promise<Creation> {
+type CreationRow = Awaited<ReturnType<typeof creationQuery>>[number]
+
+async function outputMissing(database: Database, row: CreationRow, source?: VideoReadBucket | 'recorded') {
+  if (!row.asset || !row.key || !row.size || !row.hash || !source) return true
+  if (source === 'recorded') return row.outputUnavailable === true
+  const missing = !await verifiedOutputHead(source, { key: row.key, size: row.size, hash: row.hash })
+  if (row.outputUnavailable !== missing) {
+    await database.update(videoAssets).set({ outputUnavailable: missing }).where(and(
+      eq(videoAssets.id, row.asset), eq(videoAssets.status, 'available'), eq(videoAssets.outputUnavailable, !missing)))
+  }
+  return missing
+}
+
+async function publicCreation(database: Database, row: CreationRow, source?: VideoReadBucket | 'recorded'): Promise<Creation> {
   let status: Creation['status']
   switch (row.status) {
     case 'submitting': status = 'queued'; break
@@ -46,8 +59,7 @@ async function publicCreation(row: Awaited<ReturnType<typeof creationQuery>>[num
     case 'storing': status = 'saving'; break
     default: status = row.status
   }
-  const missing = status === 'succeeded' && !(row.asset && row.key && row.size && row.hash && bucket
-    && await verifiedOutputHead(bucket, { key: row.key, size: row.size, hash: row.hash }))
+  const missing = status === 'succeeded' && await outputMissing(database, row, source)
   if (missing) status = 'needs_review'
   let message: string | null = null
   let errorCategory: Creation['errorCategory'] = null
@@ -67,19 +79,21 @@ async function publicCreation(row: Awaited<ReturnType<typeof creationQuery>>[num
 
 export async function getCreation(database: Database, userId: string, id: string, bucket?: VideoReadBucket) {
   const [row] = await creationQuery(database).where(and(eq(g.id, id), eq(g.userId, userId), isNotNull(g.templateId)))
-  return row ? publicCreation(row, bucket) : null
+  return row ? publicCreation(database, row, bucket) : null
 }
 
 export async function listCreations(database: Database, userId: string, before?: { time: number, id: string }, bucket?: VideoReadBucket, filter: CreationFilter = 'all') {
   const date = before && new Date(before.time)
-  // A completed database row whose media disappeared belongs in review. Bound R2 checks per page.
+  // Detail and library reads record missing output. Progress pages can then select review items before applying the cursor.
   const predicate = filter === 'completed' ? eq(g.status, 'succeeded') : filter === 'failed' ? eq(g.status, 'failed')
-    : filter === 'in-progress' ? ne(g.status, 'failed') : undefined
+    : filter === 'in-progress' ? and(ne(g.status, 'failed'), or(ne(g.status, 'succeeded'), isNull(videoAssets.id),
+      eq(videoAssets.byteSize, 0), eq(videoAssets.outputUnavailable, true))) : undefined
   const rows = await creationQuery(database).where(and(eq(g.userId, userId), isNotNull(g.templateId), predicate,
     before && date ? or(lt(g.createdAt, date), and(eq(g.createdAt, date), lt(g.id, before.id))) : undefined))
     .orderBy(desc(g.createdAt), desc(g.id)).limit(21)
   const last = rows[19]
-  const items = await Promise.all(rows.slice(0, 20).map(row => publicCreation(row, bucket)))
+  const source = filter === 'in-progress' ? 'recorded' : bucket
+  const items = await Promise.all(rows.slice(0, 20).map(row => publicCreation(database, row, source)))
   return { items: items.filter(item => matchesCreationFilter(item.status, filter)), next: rows.length > 20 && last ? `${last.createdAt.getTime()}.${last.id}` : null }
 }
 

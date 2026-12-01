@@ -35,6 +35,7 @@ const MIGRATIONS = [
   '0004_v1_pricing.sql',
   '0005_video_generation_booking.sql',
   '0006_input_asset_management.sql',
+  '0007_output_availability.sql',
 ] as const
 
 const drizzleDir = fileURLToPath(new URL('../../../drizzle', import.meta.url))

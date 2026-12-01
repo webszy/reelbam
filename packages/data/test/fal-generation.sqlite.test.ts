@@ -150,6 +150,45 @@ test('creation filters and keyset pagination preserve same-time siblings, recove
   assert.deepEqual((await listCreations(w.db, 'beta', undefined, undefined, 'failed')).items, [])
 })
 
+test('progress pagination skips healthy completed videos and includes outputs observed missing until they recover', async (t) => {
+  const w = await world(t)
+  const created = await createGeneration(w.db, w.command('alpha', 'library-progress', w.images[0]!), w)
+  assert.ok(created.ok)
+  const row = (await readGeneration(w.db, created.generationId))!
+  const checksum = new Uint8Array(32).buffer
+  const available = new Set<string>()
+  let heads = 0
+  const bucket = { async head(key: string) {
+    heads++
+    return available.has(key) ? { size: 1, httpEtag: '"media"', httpMetadata: { contentType: 'video/mp4' }, checksums: { sha256: checksum } } : null
+  } }
+  const newer = new Date(row.createdAt.getTime() + 1000)
+  for (let i = 0; i < 21; i++) {
+    const id = `gen_done_${i}`, key = `private/${id}`
+    await w.db.insert(videoAssets).values({ id, userId: 'alpha', kind: 'output_video', status: 'available', objectKey: key,
+      contentType: 'video/mp4', byteSize: 1, hashAlgorithm: 'sha256', contentHash: '0'.repeat(64), createdAt: newer })
+    available.add(key)
+    await w.db.insert(videoGenerations).values({ ...row, id, idempotencyKey: id, createdAt: newer, status: 'succeeded', outputAssetId: id, terminalAt: newer })
+  }
+  const progress = () => listCreations(w.db, 'alpha', undefined, bucket, 'in-progress')
+  const first = await progress()
+  assert.deepEqual(first.items.map(item => item.id), [created.generationId])
+  assert.equal(first.next, null)
+  assert.equal(heads, 0)
+
+  const id = 'gen_done_0', key = `private/${id}`
+  await assert.rejects(getCreation(w.db, 'alpha', id, { async head() { throw new Error('R2 read interrupted') } }), /R2 read interrupted/)
+  assert.deepEqual((await progress()).items.map(item => item.id), [created.generationId])
+  available.delete(key)
+  assert.equal((await getCreation(w.db, 'alpha', id, bucket))?.status, 'needs_review')
+  assert.deepEqual((await progress()).items.map(item => [item.id, item.status]), [[id, 'needs_review'], [created.generationId, 'queued']])
+  assert.equal(heads, 1)
+  available.add(key)
+  assert.equal((await getCreation(w.db, 'alpha', id, bucket))?.status, 'succeeded')
+  assert.deepEqual((await progress()).items.map(item => item.id), [created.generationId])
+  assert.equal(heads, 2)
+})
+
 test('a ten-second private template books and submits its saved duration and parameters after a catalog update', async (t) => {
   const w = await world(t, [Response.json({ request_id: 'historical-job' })])
   const privateConfig = listPrivateTemplateConfigs()[0]!
@@ -322,6 +361,76 @@ test('an unavailable R2 input is rejected before fal dispatch and returns the lo
   assert.equal(entry?.restoredCredits, 13)
   assert.equal(entry?.videoUrl, null)
   assert.equal(await getAvailableCredits(w.db, 'alpha', now), 100)
+})
+
+test('input validation lasting longer than the dispatch lease allows one submission across duplicate deliveries', async (t) => {
+  const w = await world(t, [Response.json({ request_id: 'slow-input' })])
+  const cmd = w.command('alpha', 'slow-input', w.images[0]!)
+  const task = await createGeneration(w.db, cmd, w)
+  assert.ok(task.ok)
+  const start = (await readInflightOutbox(w.db, task.generationId, 'start_submission'))!
+  let time = now.getTime()
+  const slow: VideoEngineDeps = {
+    ...w.deps, limits: { ...w.deps.limits, leaseMs: 120_000 }, clock: { nowMs: () => time },
+    async authorizeInput(task, date) {
+      const assets = await w.deps.authorizeInput!(task, date)
+      time = now.getTime() + 121_000
+      return assets
+    },
+  }
+  await Promise.all([handleVideoMessage(slow, start.payload, 'queue'), handleVideoMessage({ ...slow, workerId: 'second' }, start.payload, 'queue')])
+  await handleVideoMessage(slow, start.payload, 'queue')
+  const attempts = await readAttempts(w.db, task.generationId)
+  assert.equal(attempts.length, 1)
+  assert.equal(attempts[0]?.submittedAt?.getTime(), time)
+  assert.equal(attempts[0]?.providerRequestId, 'slow-input')
+  assert.equal((await readGeneration(w.db, task.generationId))?.status, 'processing')
+  assert.equal(w.payloads.length, 1)
+  assert.equal(await getAvailableCredits(w.db, 'alpha', now), 87)
+})
+
+test('a booking that expires during input validation is refunded without dispatch', async (t) => {
+  const w = await world(t)
+  const cmd = w.command('alpha', 'expired-preflight', w.images[0]!)
+  const task = await createGeneration(w.db, cmd, w)
+  assert.ok(task.ok)
+  const start = (await readInflightOutbox(w.db, task.generationId, 'start_submission'))!
+  let time = now.getTime()
+  const slow: VideoEngineDeps = { ...w.deps, clock: { nowMs: () => time }, async authorizeInput(task, date) {
+    time = cmd.deadlineAtMs
+    return w.deps.authorizeInput!(task, date)
+  } }
+  assert.equal(await handleVideoMessage(slow, start.payload, 'queue'), 'ack')
+  assert.equal((await readGeneration(w.db, task.generationId))?.status, 'failed')
+  assert.equal(w.calls.length, 0)
+  assert.equal(await getAvailableCredits(w.db, 'alpha', new Date(time)), 100)
+})
+
+test('a delayed fal result resumes with its validated response URL and original debit after redelivery', async (t) => {
+  const job = 'delayed-result', url = `https://queue.fal.run/fal-ai/kling-video/requests/${job}`
+  const ready = { request_id: job, status: 'COMPLETED' }
+  const w = await world(t, [
+    Response.json({ request_id: job, status_url: `${url}/status`, response_url: '' }),
+    Response.json({ ...ready, response_url: url }),
+    Response.json({ detail: 'Request is still in progress', request_id: job }, { status: 400 }),
+    Response.json(ready), Response.json({ video: { url: 'https://v3b.fal.media/files/ready.mp4' } }),
+  ])
+  const task = await createGeneration(w.db, w.command('alpha', 'delayed-result', w.images[0]!), w)
+  assert.ok(task.ok)
+  const event = async (kind: 'start_submission' | 'poll_status') => (await readInflightOutbox(w.db, task.generationId, kind))!.payload
+  await handleVideoMessage(w.deps, await event('start_submission'), 'queue')
+  const poll = await event('poll_status')
+  assert.equal(await handleVideoMessage(w.deps, poll, 'queue'), 'ack')
+  assert.equal((await readGeneration(w.db, task.generationId))?.status, 'processing')
+  assert.equal(await getAvailableCredits(w.db, 'alpha', now), 87)
+  const next = await event('poll_status')
+  await handleVideoMessage(w.deps, poll, 'queue')
+  await handleVideoMessage({ ...w.deps, workerId: 'restarted' }, next, 'queue')
+  assert.equal((await readGeneration(w.db, task.generationId))?.status, 'storing')
+  assert.equal((await readAttempts(w.db, task.generationId))[0]?.providerRequestId, job)
+  assert.deepEqual(w.calls.slice(1), [`${url}/status`, url, `${url}/status`, url])
+  assert.equal(w.payloads.length, 1)
+  assert.equal(await getAvailableCredits(w.db, 'alpha', now), 87)
 })
 
 test('an accepted fal job reporting input-read failure is settled once with its original request ID', async (t) => {

@@ -17,6 +17,15 @@ function queueUrl(value: unknown): string {
   return url.href
 }
 
+function requestUrl(value: unknown, requestId: string, suffix = '') {
+  if (typeof value !== 'string' || !value) return
+  try {
+    const url = new URL(queueUrl(value))
+    if (!url.search && url.pathname.endsWith(`/requests/${requestId}${suffix}`)) return url.href
+  }
+  catch { /* A missing or malformed link cannot identify this job. */ }
+}
+
 function classify(status: number, body: Record<string, unknown>): ProviderErrorCode {
   // Only use upstream details for classification; messages can contain prompts and asset URLs.
   const detail = JSON.stringify([body.error_type, body.type, body.detail, body.error]).toLowerCase()
@@ -94,12 +103,8 @@ export class FalProviderAdapter implements ProviderAdapter {
       // Preserve a known request ID even if fal returns malformed links. Polling never reconstructs them.
       const metadata: Record<string, string | number> = { submittedAtMs: input.submittedAtMs }
       for (const [field, suffix] of Object.entries({ status_url: '/status', response_url: '', cancel_url: '/cancel' })) {
-        if (!data[field]) continue
-        try {
-          const url = new URL(queueUrl(data[field]))
-          if (!url.search && url.pathname.endsWith(`/requests/${data.request_id}${suffix}`)) metadata[field] = url.href
-        }
-        catch { /* Preserve the request ID for manual review when required links are absent. */ }
+        const url = requestUrl(data[field], data.request_id, suffix)
+        if (url) metadata[field] = url
       }
       if (['IN_QUEUE', 'IN_PROGRESS', 'COMPLETED'].includes(String(data.status))) metadata.status = String(data.status)
       return { kind: 'accepted', handle: { providerId: this.id, providerModelId: input.snapshot.providerModelId,
@@ -108,20 +113,22 @@ export class FalProviderAdapter implements ProviderAdapter {
     catch { return unknown('submission_unconfirmed') }
   }
 
-  async getStatus(handle: ProviderJobHandle, snapshot: RouteSnapshot): Promise<ProviderStatus> {
-    const observed = await this.request(handle.metadata.status_url)
+  async getStatus(handle: ProviderJobHandle, snapshot: RouteSnapshot, saveMetadata?: (metadata: JsonObject) => Promise<void>): Promise<ProviderStatus> {
+    const observed = await this.request(requestUrl(handle.metadata.status_url, handle.jobId, '/status'))
     if (!observed.ok) {
       await observed.body?.cancel()
       throw new ProviderError(observed.status === 410 ? 'provider_result_expired' : classify(observed.status, {}), 'Status unavailable')
     }
     const data = await jsonRecord(observed).catch(() => { throw new ProviderError('invalid_result', 'Status unavailable') })
     if (data.request_id !== handle.jobId) throw new ProviderError('invalid_result', 'Request identity mismatch')
+    const responseUrl = requestUrl(data.response_url, handle.jobId) ?? requestUrl(handle.metadata.response_url, handle.jobId)
+    if (responseUrl && responseUrl !== handle.metadata.response_url) await saveMetadata?.({ ...handle.metadata, response_url: responseUrl })
     if (data.status === 'IN_QUEUE' || data.status === 'IN_PROGRESS') return { state: 'pending', phase: data.status }
     if (data.status !== 'COMPLETED') throw new ProviderError('invalid_result', 'Unknown queue state')
     const failed = (code: ProviderErrorCode): ProviderStatus => ({ state: 'failed', failure: { code, message: code }, cost })
     if (data.error || data.error_type) return failed(classify(0, data))
     const resultStarted = Date.now()
-    const response = await this.request(handle.metadata.response_url)
+    const response = await this.request(responseUrl)
     if (response.status === 404 || response.status === 410) {
       await response.body?.cancel()
       throw new ProviderError('provider_result_expired', 'Result missing or expired')
@@ -131,6 +138,10 @@ export class FalProviderAdapter implements ProviderAdapter {
       throw new ProviderError('provider_unavailable', 'Result unavailable')
     }
     const result = await jsonRecord(response).catch(() => { throw new ProviderError('invalid_result', 'Invalid result response') })
+    if (response.status === 400 && result.detail === 'Request is still in progress') {
+      if (result.request_id != null && result.request_id !== handle.jobId) throw new ProviderError('invalid_result', 'Request identity mismatch')
+      return { state: 'pending', phase: 'IN_PROGRESS' }
+    }
     if (!response.ok || result.error || result.error_type || result.detail) return failed(classify(response.status, result))
     if (!snapshot.execution) throw new ProviderError('invalid_result', 'Output mapper unavailable')
     const mapper = this.mappers.output(snapshot.execution.outputMapper, snapshot.input.mode)

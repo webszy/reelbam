@@ -10,20 +10,53 @@ import { Readable } from 'node:stream'
 import test from 'node:test'
 import { Miniflare } from '../node_modules/.pnpm/miniflare@4.20260722.0/node_modules/miniflare/dist/src/index.js'
 import { createDatabase } from '../packages/data/src/client.ts'
+import { insertQueuedGeneration } from '../packages/data/test/ledger-harness.ts'
 import { readGeneration } from '../packages/data/src/video/rows.ts'
 import { videoGenerations } from '../packages/data/src/schema/video.ts'
+import { saveImage } from '../packages/data/src/video/images.ts'
 import { getAvailableCredits } from '../packages/data/src/credits/spendable.ts'
 import { runtimeOptions, migrate, seed } from '../workers/video-worker/test/local-runtime.mjs'
 import { webVideoApi } from '../workers/video-worker/test/web-video-api.mjs'
 import { MOCK_FIXTURE_BYTES, MOCK_FIXTURE_SHA256 } from '../workers/video-worker/src/fixture.ts'
+import { signInput } from '../workers/video-worker/src/input-media.ts'
+import { r2ObjectStore } from '../workers/video-worker/src/storage.ts'
 import { pngFixture } from './fixtures/input-image.ts'
 
-const { chromium } = createRequire(import.meta.url)(process.env.REELBAM_PLAYWRIGHT || 'playwright')
 const slug = 'cinematic-portrait', templatePath = `/templates/${slug}`
 const evidence = process.env.REELBAM_BROWSER_EVIDENCE
 
+test('media HEAD preserves the object length through the built Nitro Cloudflare entry', { timeout: 30_000 }, async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'reelbam-media-head-'))
+  const options = await runtimeOptions(directory, { withApp: true })
+  const signing = { VIDEO_INPUT_SIGNING_KEY: 'fixture-only-signing-key-32-characters', VIDEO_INPUT_ORIGIN: 'https://web.example' }
+  Object.assign(options.workers[1].bindings, signing)
+  const mf = new Miniflare(options)
+  t.after(async () => { await mf.dispose(); await rm(directory, { recursive: true, force: true }) })
+  const binding = await mf.getD1Database('DB', 'web')
+  await migrate(binding)
+  const db = createDatabase(binding)
+  await seed(db)
+  const now = new Date(), task = 'gen_media_head', bytes = pngFixture()
+  const bucket = await mf.getR2Bucket('VIDEO_BUCKET', 'web')
+  const { assetId } = await saveImage(db, r2ObjectStore(bucket), 'runtime-user', bytes, 'image/png', now)
+  await insertQueuedGeneration(db, { id: task, userId: 'runtime-user', credits: 1, now })
+  await binding.prepare("update video_generations set status='submitting', mode='image-to-video', image_asset_id=? where id=?").bind(assetId, task).run()
+  const url = signInput(signing, assetId, task, now)
+  const get = await mf.dispatchFetch(url)
+  assert.equal(get.status, 200)
+  assert.deepEqual(Buffer.from(await get.arrayBuffer()), bytes)
+  assert.equal(get.headers.get('content-length'), String(bytes.length))
+  const head = await mf.dispatchFetch(url, { method: 'HEAD' })
+  assert.equal(head.status, 200)
+  assert.equal(head.body, null)
+  for (const header of ['content-type', 'content-length', 'cache-control']) assert.equal(head.headers.get(header), get.headers.get(header), header)
+  assert.equal((await mf.dispatchFetch(url.replace(/sig=[^&]+/, 'sig=invalid'), { method: 'HEAD' })).status, 404)
+  assert.equal((await mf.dispatchFetch(`${signing.VIDEO_INPUT_ORIGIN}/api/video/assets/${assetId}`, { method: 'HEAD' })).status, 401)
+})
+
 for (const [device, viewport] of Object.entries({ desktop: { width: 1440, height: 900 }, tablet: { width: 900, height: 1180 }, mobile: { width: 390, height: 844 } })) {
   test(`${device} creation journey with the built Nuxt page, local generation APIs, Queue, Ledger and private R2`, { timeout: 120000 }, async (t) => {
+    const { chromium } = createRequire(import.meta.url)(process.env.REELBAM_PLAYWRIGHT || 'playwright')
     const directory = await mkdtemp(join(tmpdir(), 'reelbam-creation-ui-'))
     t.after(() => rm(directory, { recursive: true, force: true }))
     const options = await runtimeOptions(directory, { withApp: true })

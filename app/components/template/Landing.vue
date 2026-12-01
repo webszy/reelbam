@@ -9,7 +9,7 @@ import { trackCreation } from '~/utils/creation-analytics'
 
 const props = defineProps<{ title: string, generator: SingleImageGeneratorConfig, page?: SingleImageTemplatePageData }>()
 const { selected, selectImage, assetId, upload, uploadState, uploadError, notice, login, task, taskError, creationId,
-  pending, inputLocked, access, user, credits, busy, error, start, check, quote, recover, reset } = useTemplateVideo(props.generator.slug)
+  pending, inputLocked, access, user, credits, busy, error, start, check, quote, recover, canDiscardPending, discardPending, reset } = useTemplateVideo(props.generator.slug)
 const state = computed<GeneratorLifecycleState | undefined>(() => {
   if (task.value) return mapPublicStatusToLifecycle(task.value.status)
   if (creationId.value) return 'recovering'
@@ -65,6 +65,7 @@ const stage = useTemplateRef('stage')
             <p v-if="accessMessage" role="status">{{ accessMessage }} <button type="button" class="inline-action" @click="quote">Check availability</button></p>
           </template>
           <button v-if="pending" type="button" class="test-action" :disabled="busy" @click="recover">Recover existing request</button>
+          <button v-if="canDiscardPending" type="button" class="inline-action" :disabled="busy" @click="discardPending">Choose another photo</button>
         </template>
       </SingleImageGenerator>
       <p v-if="error || taskError" role="alert">{{ error || taskError }}</p>

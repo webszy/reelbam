@@ -1,0 +1,1 @@
+ALTER TABLE `video_assets` ADD `output_unavailable` integer DEFAULT false NOT NULL;

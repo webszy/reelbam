@@ -49,6 +49,7 @@ test('D1 0006 preserves populated composite foreign keys, existing keys and the 
       { image_asset_id: 'img_legacy', output_asset_id: 'out_legacy' })
     assert.deepEqual(await db.prepare("select width,height,object_key from video_assets where id='img_legacy'").first(),
       { width: null, height: null, object_key: 'private/img_legacy' })
+    assert.equal(await db.prepare("select output_unavailable from video_assets where id='out_legacy'").first('output_unavailable'), 0)
     await assert.rejects(db.prepare("delete from video_assets where id='img_legacy'").run(), /FOREIGN KEY/)
     for (const kind of ['template_reference_image', 'template_reference_video', 'preview_image']) {
       const row = asset(kind, kind)

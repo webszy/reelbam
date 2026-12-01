@@ -5,11 +5,17 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import { useTemplateVideo } from '../app/composables/useTemplateVideo.ts'
 import { useCreationTask } from '../app/composables/useCreationTask.ts'
 import { returnMessage } from '../shared/creation.ts'
+import { openLedgerDatabase } from '../packages/data/test/ledger-harness.ts'
+import { saveImage } from '../packages/data/src/video/images.ts'
+import { getAvailableCredits } from '../packages/data/src/credits/spendable.ts'
+import { seed } from '../workers/video-worker/test/local-runtime.mjs'
+import { webVideoApi } from '../workers/video-worker/test/web-video-api.mjs'
+import { pngFixture } from './fixtures/input-image.ts'
 
 const flush = () => new Promise(setImmediate)
 const allow = { enabled: true, uploadAllowed: true, tester: true, creditCost: 13, quoteTag: '"quote-13"', testCredits: 26, reason: null }
 function photo(name) { return { name, file: new File([name], name, { type: 'image/png' }), mimeType: 'image/png', sizeBytes: name.length } }
-function page(request, { storage = new Map(), owner = 'tester', query = {}, additional } = {}) {
+function page(request, { storage = new Map(), owner = 'tester', query = {}, additional, replace = (route, query) => { route.query = query } } = {}) {
   const scope = effectScope()
   const route = reactive({ query })
   const states = new Map()
@@ -20,7 +26,7 @@ function page(request, { storage = new Map(), owner = 'tester', query = {}, addi
     $fetch: async (path, options) => path === '/api/me' ? { success: true, data: { credits: 26 } } : request(path, options),
     useState: (k, init) => { if (!states.has(k)) states.set(k, ref(k === 'video-session-user' ? owner : init())); return states.get(k) },
     useLoginModal: () => ({ isOpen: ref(false), open() {} }), useRoute: () => route,
-    useRouter: () => ({ replace: async ({ query }) => { route.query = query } }),
+    useRouter: () => ({ currentRoute: ref(route), replace: async ({ query }) => replace(route, query) }),
     onMounted: fn => mounts.push(fn), onBeforeUnmount: fn => unmounts.push(fn),
     sessionStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) },
   })
@@ -96,6 +102,137 @@ test('a failed first status read after a confirmed creation never starts another
   assert.equal(form.task.value, null)
   assert.equal(form.creationId.value, 'gen_a')
   await form.start()
+  assert.equal(submits, 1)
+})
+
+test('an interrupted navigation keeps the accepted task recoverable by its original key', async (t) => {
+  let navigate = false, posts = 0, key
+  const { form, close } = page(async (path, options) => {
+    if (path === '/api/video/access') return allow
+    if (path === '/api/video/assets') return { assetId: 'img_a' }
+    if (path === '/api/video/generations') { posts++; key = options.headers['idempotency-key']; return { id: 'gen_a' } }
+    if (path === '/api/video/generations/lookup') { assert.equal(options.headers['idempotency-key'], key); return { id: 'gen_a' } }
+    return result('gen_a')
+  }, { replace(route, query) { if (navigate) route.query = query } })
+  t.after(close)
+  await flush()
+  form.selectImage(photo('a.png'))
+  await form.upload()
+  await form.start()
+  assert.equal(form.pending.value?.key, key)
+  navigate = true
+  await form.start()
+  assert.equal(form.creationId.value, 'gen_a')
+  assert.equal(form.pending.value, null)
+  assert.equal(posts, 1)
+})
+
+test('generation requires a recoverable key before the first debit, even across a reload', async (t) => {
+  const ledger = openLedgerDatabase(':memory:')
+  t.after(() => ledger.close())
+  const db = ledger.database, owner = 'runtime-user'
+  await seed(db, 26, 'video-test:browser-storage')
+  const { assetId } = await saveImage(db, { async put() {}, async delete() {} }, owner, pngFixture(), 'image/png', new Date())
+  const api = await webVideoApi({ DB: db.$client, VIDEO_BUCKET: {}, VIDEO_QUEUE: { async send() {} },
+    VIDEO_ENGINE: { async fetch() { return new Response(null, { status: 204 }) } }, APP_ENVIRONMENT: 'test',
+    ENABLE_REAL_VIDEO_GENERATION: 'true', GENERATION_TEST_ONLY: 'true', GENERATION_TEST_USER_IDS: owner,
+    GENERATION_DAILY_BUDGET_MICROS: '1000000', GENERATION_MAX_CONCURRENT_TASKS: '2', GENERATION_MAX_TASK_COST_MICROS: '210000' })
+  let storageFailure = 'quota'
+  const storage = new class extends Map {
+    set(key, value) {
+      if (key.startsWith('reelbam:video:')) {
+        if (storageFailure === 'quota') throw new Error('QuotaExceededError')
+        if (storageFailure === 'discard') return this
+      }
+      return super.set(key, value)
+    }
+  }()
+  let posts = 0
+  const request = async (path, options) => {
+    if (path === '/api/video/access') return (await api(`${path}?template=night-walk`)).json()
+    if (path === '/api/video/assets') return { assetId }
+    if (path === `/api/video/assets/${assetId}`) return
+    if (path === '/api/video/generations') {
+      posts++
+      const response = await api(path, { method: 'POST', headers: { ...options.headers, 'content-type': 'application/json' },
+        body: JSON.stringify(options.body) })
+      assert.equal(response.status, 202)
+      throw new Error('lost reply after debit')
+    }
+    return (await api(path, { headers: options.headers })).json()
+  }
+  const first = page(request, { storage })
+  assert.equal((await first.form.quote()).enabled, true)
+  first.form.selectImage(photo('a.png'))
+  await first.form.upload()
+  await first.form.start()
+  assert.match(first.form.error.value, /browser storage/i)
+  assert.equal(first.form.inputLocked.value, false)
+  first.close()
+
+  const next = page(request, { storage })
+  assert.equal((await next.form.quote()).enabled, true)
+  storageFailure = 'discard'
+  await next.form.start()
+  assert.equal(posts, 0)
+  assert.equal(await getAvailableCredits(db, owner, new Date()), 26)
+  storageFailure = null
+  await next.form.start()
+  assert.ok(next.form.pending.value)
+  next.close()
+
+  const restored = page(request, { storage })
+  t.after(restored.close)
+  await t.waitFor(() => assert.ok(restored.form.creationId.value), { interval: 5 })
+  await restored.form.start()
+  const tasks = ledger.sqlite.prepare('select id from video_generations').all()
+  assert.equal(tasks.length, 1)
+  assert.equal(restored.form.creationId.value, tasks[0].id)
+  assert.equal(posts, 1)
+  assert.equal(ledger.sqlite.prepare("select count(*) n from video_credit_operations where operation_type='consume'").get().n, 1)
+  assert.equal(await getAvailableCredits(db, owner, new Date()), 13)
+})
+
+test('a confirmed empty lookup allows another photo when admission closes, while a failed lookup preserves the request', async (t) => {
+  let lookupFails = true, access = allow, submits = 0
+  const storage = new Map()
+  const { form, close } = page(async path => {
+    if (path === '/api/video/access') return access
+    if (path === '/api/video/assets') return { assetId: 'img_a' }
+    if (path === '/api/video/generations') { submits++; throw new Error('request did not arrive') }
+    assert.equal(path, '/api/video/generations/lookup')
+    if (lookupFails) throw Object.assign(new Error('lookup unavailable'), { statusCode: 403 })
+    return { id: null }
+  }, { storage })
+  t.after(close)
+  await flush()
+  form.selectImage(photo('a.png'))
+  await form.upload()
+  await form.start()
+  const pending = form.pending.value
+  await form.start()
+  form.discardPending()
+  assert.equal(form.pending.value, pending)
+  assert.equal(form.canDiscardPending.value, false)
+  lookupFails = false
+  storage.delete('reelbam:video:tester:night-walk')
+  const write = sessionStorage.setItem
+  sessionStorage.setItem = () => { throw new Error('Storage is read-only') }
+  await form.start()
+  assert.match(form.error.value, /browser storage/i)
+  assert.equal(form.pending.value.key, pending.key)
+  assert.equal(submits, 1)
+  sessionStorage.setItem = write
+  access = { ...allow, enabled: false, reason: 'insufficient_credits' }
+  await form.start()
+  assert.equal(form.access.value.enabled, false)
+  assert.equal(form.canDiscardPending.value, true)
+  form.discardPending()
+  assert.equal(form.inputLocked.value, false)
+  assert.equal(form.pending.value, null)
+  assert.equal(storage.has('reelbam:video:tester:night-walk'), false)
+  form.selectImage(photo('b.png'))
+  assert.equal(form.selected.value.name, 'b.png')
   assert.equal(submits, 1)
 })
 

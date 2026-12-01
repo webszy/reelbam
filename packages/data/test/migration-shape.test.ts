@@ -31,7 +31,7 @@ describe('增量迁移形状', () => {
     assert.equal(sha256('drizzle/meta/0001_snapshot.json'), videoBusinessSnapshotHash)
   })
 
-  it('journal 追加到 0006，并保留原有条目', () => {
+  it('journal 追加到 0007，并保留原有条目', () => {
     const journal = JSON.parse(read('drizzle/meta/_journal.json')) as {
       version: string
       dialect: string
@@ -66,7 +66,8 @@ describe('增量迁移形状', () => {
     assert.equal(journal.entries[4]?.tag, '0004_v1_pricing')
     assert.equal(journal.entries[5]?.tag, '0005_video_generation_booking')
     assert.equal(journal.entries[6]?.tag, '0006_input_asset_management')
-    assert.equal(journal.entries.length, 7)
+    assert.equal(journal.entries[7]?.tag, '0007_output_availability')
+    assert.equal(journal.entries.length, 8)
   })
 
   it('0001 只创建七张新表，不 DROP 或 ALTER', () => {

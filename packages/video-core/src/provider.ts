@@ -78,7 +78,8 @@ export interface ProviderAdapter {
   trustedMediaUrl?(url: string): URL
   readonly requiresModelMappers?: boolean
   submit(input: ProviderSubmission): Promise<SubmitResult>
-  getStatus(handle: ProviderJobHandle, snapshot: RouteSnapshot): Promise<ProviderStatus>
+  /** Checkpoint newly observed handle metadata before making a dependent result request. */
+  getStatus(handle: ProviderJobHandle, snapshot: RouteSnapshot, saveMetadata?: (metadata: JsonObject) => Promise<void>): Promise<ProviderStatus>
   /**
    * Local recomputation of a deterministic mock identity.
    * This is not a billed submit. Real adapters leave it unset.

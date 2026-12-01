@@ -310,6 +310,7 @@ export function dispatchStartedStatement(
        and ${latestAttemptFence()}
        and ${videoAttempts.acceptanceStatus} = 'not_submitted'
        and ${videoAttempts.providerRequestId} is null
+       and ${videoAttempts.submittedAt} is null
        and json_extract(${videoAttempts.recoveryMetadata}, '$.phase') is null
       then ${videoAttempts.attemptNumber}
       else -1
@@ -549,7 +550,7 @@ export function startStorageStatement(database: Database, attemptId: string, lea
 }
 
 export function attemptObservation(database: Database, attemptId: string, lease: Lease, now: Date,
-  key: 'remoteOutput' | 'lastPollError' | 'lastStorageError', value: JsonObject | string | null) {
+  key: 'remoteOutput' | 'lastPollError' | 'lastStorageError' | 'providerMetadata', value: JsonObject | string | null) {
   return database.update(videoAttempts).set({
     recoveryMetadata: sql`json_set(coalesce(${videoAttempts.recoveryMetadata}, '{}'), ${'$.' + key}, json(${JSON.stringify(value)}))`,
     attemptNumber: sql`case when ${attemptFence(lease, secondsOf(now))} then ${videoAttempts.attemptNumber} else -1 end`,
