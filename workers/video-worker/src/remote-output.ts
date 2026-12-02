@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
-import type { GenerationOutput } from '../../../packages/video-core/src/provider.ts'
-import { OUTPUT_LIMITS, OutputPersistenceError, outputMetadata, verifyRemoteObject, type OutputPersistenceContext } from '../../../packages/data/src/video/output.ts'
-import type { VideoObjectBinding } from './bindings.ts'
+import type { GenerationOutput } from '@reelbam/video-core/provider'
+import { OUTPUT_LIMITS, OutputPersistenceError, outputMetadata, verifyRemoteObject, type OutputPersistenceContext, type VideoObjectBinding } from '@reelbam/data/video/output'
 import { Mp4Inspector } from './mp4.ts'
 
 export const MAX_VIDEO_BYTES = OUTPUT_LIMITS.maximumFileSize

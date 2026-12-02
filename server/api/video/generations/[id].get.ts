@@ -1,4 +1,4 @@
-import { getCreation } from '../../../../packages/data/src/video/creations'
+import { getCreation } from '@reelbam/data/video/creations'
 import { getDatabase } from '../../../database/client'
 import { videoUser, webVideoEnv } from '../../../utils/video-access'
 

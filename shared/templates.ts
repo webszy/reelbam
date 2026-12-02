@@ -1,8 +1,7 @@
 /** Public template catalog. Safe for the client, the list, and detail pages. No generation prompts. */
 import { SINGLE_GENERATION_PRODUCTS, type SingleGenerationKey } from './billing-catalog.ts'
-import { STANDARD_TEST_RETAIL } from './video-retail.ts'
-import type { RetailPrice } from '../packages/video-contracts/src/internal.ts'
-import { resolveRetail } from '../packages/video-core/src/pricing.ts'
+import { resolveRetail, STANDARD_TEST_RETAIL } from './video-retail.ts'
+import type { RetailPrice } from '@reelbam/video-contracts'
 
 export type TemplateStatus = 'draft' | 'published' | 'archived' | 'preview'
 

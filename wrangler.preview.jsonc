@@ -23,6 +23,7 @@
   "queues": { "producers": [{ "binding": "VIDEO_QUEUE", "queue": "reelbam-video-preview-jobs" }] },
   "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false }, "traces": { "enabled": false } },
   "vars": {
+    "NUXT_PUBLIC_GENERATOR_PREVIEW": "true",
     "ENABLE_REAL_VIDEO_GENERATION": "false",
     "GENERATION_TEST_ONLY": "true",
     "GENERATION_TEST_USER_IDS": "",

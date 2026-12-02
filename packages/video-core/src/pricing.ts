@@ -1,4 +1,4 @@
-import type { CostRule, RetailPrice, RouteSnapshot } from '../../video-contracts/src/internal.ts'
+import type { CostRule, RouteSnapshot } from '@reelbam/video-contracts/internal'
 
 function positive(value: number): boolean {
   return Number.isSafeInteger(value) && value > 0
@@ -12,13 +12,7 @@ export function estimateCost(rule: CostRule, seconds: number): number {
   return micros
 }
 
-export function resolveRetail(defaults: RetailPrice, override: Partial<RetailPrice> = {}): RetailPrice {
-  const price = { ...defaults, ...override }
-  if (!positive(price.creditCost) || !positive(price.singlePriceCents) || !/^[A-Z]{3}$/.test(price.currency)) {
-    throw new Error('invalid_retail_price')
-  }
-  return price
-}
+export { resolveRetail } from '../../../shared/video-retail.ts'
 
 export function estimateSnapshotCost(snapshot: RouteSnapshot): number {
   if (!snapshot.execution) throw new Error('missing_cost_rule')

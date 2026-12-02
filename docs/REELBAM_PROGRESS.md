@@ -1,4 +1,24 @@
-# Reelbam 进度
+# ReelBam 项目进度
+
+## Step 7.5 工程基线 · 2026-12-02
+
+**ReelBam Video Generation Baseline v0.1 — Engineering Ready / Real Smoke Test Pending**
+
+当前交付在 `main` 的本地工作树中。父提交为 `e31e4258def3f17c6265f8bb7a2cca6a9c2a1354`。数据库 journal 为 `0000` 至 `0007_output_availability`。完整结果、整理前后清单及复测入口见[工程验收报告](reviews/STEP7_5_ARCHITECTURE_CLEANUP.md)。
+
+| 范围 | 当前交付 |
+| --- | --- |
+| 视频生成 | Night Walk 和 Cinematic Portrait 共用单图生成器。模板单独绑定 ProviderModel。服务端冻结报价、原子扣测试 Credits 并写 Outbox。已受理请求按原键重放，新请求需要确认当前报价。 |
+| 恢复与作品 | 独立 Video Worker 运行 Queue、重试、Cron、R2 转存。内部 CLI 按原任务恢复、审计、返还和补记费用。My Creations 按所有者提供列表、筛选、私有播放与下载，并按作品处理 R2 临时故障。 |
+| 页面与边界 | 首页保持 16 个展示位，概念书签在本地试选图片。模板页面使用同一套展示组件。生产构建排除开发模拟器，Preview 由运行时开关控制。 |
+| 迁移与回归 | 两个 Worker 的部署命令共用只读迁移预检。已在本地验证空库和带业务数据的 `0006 → 0007` 升级。八组测试共 570 次通过，另有 Preview 站点检查、构建、类型检查及两个 Worker 的 Preview dry-run。 |
+
+真实 fal.ai 提交为 **0 次**。首次授权 Preview 推理、请求级账单、真实成片质量与素材公开展示权仍待单独验收。真实 Clerk 登录、Creem 付款和远端资源也待在相应环境检验。随后新增模板可从[模板指南](VIDEO_TEMPLATE_GUIDE.md)开始，付费调用需另获一次性授权。[单次推理验收](CINEMATIC_PORTRAIT_SMOKE.md) · [当前架构](REELBAM_ARCHITECTURE.md) · [API](API_REFERENCE.md) · [人工复核运维](VIDEO_ENGINE_V01.md#人工复核运维)
+
+## 历史阶段记录
+
+<details>
+<summary>展开 P2.0–P2.5 原始进度、当时的停止点、失败记录与复测结果</summary>
 
 更新日期：2026-10-31（Asia/Shanghai）。当前停止点：**P2.4 独立 Review 后修复已完成；账本/恢复故障、实际 workerd 重启与 R2 登记、类型检查、构建和无绑定公开预览回归通过。未部署、未推送、未进入 P2.5，等待复审。**
 
@@ -374,3 +394,5 @@ P2.6 契约仅设计：source、templateId/version、templateInputsSnapshot 与�
 验收结论：**PASS**（P2.5 本地范围）。未开放真实生成、HTTP Generation API、History/CMS，未执行真实 AI/支付调用、远端数据库操作、部署、Git 提交或推送。实现与接口见 [REELBAM_P2_5_TEMPLATE_ENGINE.md](REELBAM_P2_5_TEMPLATE_ENGINE.md)，原始输出与结果索引见 [P2.5 evidence](reviews/evidence/P2.5_TEMPLATE_ENGINE/results.json)。
 
 **完成 P2.5 后立即停止，不自动继续 P2.6。**
+
+</details>

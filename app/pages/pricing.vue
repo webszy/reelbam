@@ -1,6 +1,8 @@
 <script setup lang="ts">
 const route = useRoute()
 const order = computed(() => typeof route.query.order === 'string' ? route.query.order : '')
+const canonical = new URL('/pricing', useRuntimeConfig().public.siteUrl).href
+useHead({ link: [{ rel: 'canonical', href: canonical }] })
 const motionPaused = ref(false)
 
 useSeoMeta({

@@ -7,10 +7,26 @@
     ".": "./src/index.ts",
     "./schema": "./src/schema/index.ts",
     "./client": "./src/client.ts",
-    "./credits/contract": "./src/credits/contract.ts"
+    "./credits/contract": "./src/credits/contract.ts",
+    "./video/images": "./src/video/images.ts",
+    "./credits/spendable": "./src/credits/spendable.ts",
+    "./credits/consume": "./src/credits/consume.ts",
+    "./credits/runtime": "./src/credits/runtime.ts",
+    "./video/dispatch": "./src/video/dispatch.ts",
+    "./video/durable": "./src/video/durable.ts",
+    "./video/protocol": "./src/video/protocol.ts",
+    "./video/rows": "./src/video/rows.ts",
+    "./video/admission": "./src/video/admission.ts",
+    "./credits/fulfillment": "./src/credits/fulfillment.ts",
+    "./video/creations": "./src/video/creations.ts",
+    "./video/output": "./src/video/output.ts",
+    "./video/engine": "./src/video/engine.ts",
+    "./video/maintenance": "./src/video/maintenance.ts",
+    "./video/review": "./src/video/review.ts"
   },
   "dependencies": {
     "@reelbam/video-contracts": "workspace:*",
+    "@reelbam/video-core": "workspace:*",
     "drizzle-orm": "0.45.2"
   }
 }

@@ -35,6 +35,22 @@ export interface VideoReadBucket {
     httpMetadata?: { contentType?: string }, checksums: { sha256?: ArrayBuffer } } | null>
 }
 
+export interface VideoObjectBinding extends VideoReadBucket {
+  put(key: string, value: ArrayBuffer | Uint8Array | ReadableStream<Uint8Array>, options?: {
+    httpMetadata?: { contentType?: string, cacheControl?: string }, customMetadata?: Record<string, string>,
+    onlyIf?: { etagDoesNotMatch?: string }, sha256?: string,
+  }): Promise<unknown>
+  createMultipartUpload?(key: string, options?: { httpMetadata: { contentType: string } }): Promise<{
+    uploadPart(number: number, value: Uint8Array): Promise<{ partNumber: number, etag: string }>
+    complete(parts: { partNumber: number, etag: string }[]): Promise<unknown>
+    abort(): Promise<void>
+  }>
+  delete(key: string): Promise<void>
+  list(options: { prefix: string, limit: number, cursor?: string }): Promise<{
+    objects: { key: string, uploaded: Date }[], truncated: boolean, cursor?: string,
+  }>
+}
+
 type OutputErrorCode = 'invalid_video_output' | 'output_url_untrusted' | 'output_redirect_limit'
   | 'output_download_timeout' | 'output_download_interrupted' | 'output_remote_missing' | 'output_remote_denied'
   | 'output_rate_limited' | 'output_source_unavailable' | 'output_too_large' | 'output_length_mismatch'

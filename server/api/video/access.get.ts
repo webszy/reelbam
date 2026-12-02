@@ -1,14 +1,15 @@
+import { testAvailable } from '../../services/video/access'
 import type { GenerationAccess } from '../../../shared/creation'
-import { authorizedTester, generationBudget } from '../../../packages/video-core/src/test-access'
-import { generationCatalog } from '../../../packages/video-core/src/catalog'
-import { estimateCost } from '../../../packages/video-core/src/pricing'
-import { getAvailableCredits } from '../../../packages/data/src/credits/spendable'
-import { hasBudget } from '../../../packages/data/src/video/admission'
+import { authorizedTester, generationBudget } from '@reelbam/video-core/test-access'
+import { generationCatalog } from '@reelbam/video-core/catalog'
+import { estimateCost } from '@reelbam/video-core/pricing'
+import { getAvailableCredits } from '@reelbam/data/credits/spendable'
+import { hasBudget } from '@reelbam/data/video/admission'
 import { getTemplateBySlug } from '../../../shared/templates'
 import { getDatabase } from '../../database/client'
 import { generationQuoteTag, templateRetail } from '../../templates/engine'
 import { getPrivateTemplateConfig } from '../../templates/private'
-import { testAvailable, videoUser, webVideoEnv } from '../../utils/video-access'
+import { videoUser, webVideoEnv } from '../../utils/video-access'
 
 export default defineEventHandler(async (event): Promise<GenerationAccess> => {
   setResponseHeader(event, 'cache-control', 'private, no-store')

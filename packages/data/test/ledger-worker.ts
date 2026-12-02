@@ -3,7 +3,7 @@ import { parentPort, workerData } from 'node:worker_threads'
 import { consumeCreditsForGeneration } from '../src/credits/consume.ts'
 import { returnCreditsForFailedGeneration } from '../src/credits/return.ts'
 import { videoConsumeOperationKey, videoReturnOperationKey } from '../src/credits/contract.ts'
-import { applyRefundCreated } from '../../../server/api/webhooks/creem.post.ts'
+import { applyRefundCreated } from '../../../server/services/billing/webhook.ts'
 import { openExistingLedgerDatabase } from './ledger-harness.ts'
 
 interface ConsumeJob {

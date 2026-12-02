@@ -18,3 +18,11 @@ Cinematic Portrait v1 是一个配置示例。它把一张用户图片交给一�
 | 12. 首页素材 | 示例目录枚举具有 `previewVideoUrl` 的 Preview 或已发布模板，首页进一步筛选 `featured`。仅在批准公开示例后设置其 URL，在批准首页展示后才设置 `featured: true`。按需提供 `posterSrcset` 和 `TEMPLATE_WHEEL_THEMES[id]`，检查卡片直达正确模板及响应式海报的实际加载。[公开目录与精选筛选](../shared/templates.ts) · [首页影片](../app/utils/exhibition-films.ts) |
 
 本地可运行 `pnpm test:template`、`pnpm test:unit`、`pnpm test:video-engine`。在 `workers/video-worker/test/engine-roundtrip.test.mjs` 已有的模板参数表中加入新配置，令公开 API、请求映射、扣费、恢复和私有成片路径一并经过本地回归。带系统 Chrome 与 Playwright 的环境再运行 `pnpm test:video-browser`。[端到端用例](../workers/video-worker/test/engine-roundtrip.test.mjs)
+
+## 尚未接入的模型
+
+1. 从供应商官方 Schema 核对上游身份、输入、时长、能力、排队状态及输出形态，记录版本和核价日期。
+2. 在 Video Core 登记逻辑模型与唯一的 `providerModelId` 执行入口，配置 Adapter 版本、可用开关、整数成本规则和独立零售默认值。已有供应商复用其 Adapter。
+3. 为实际差异实现或复用带版本号的 Mapper，测试有效输入、拒绝参数、输出映射、旧路由快照回放以及成本估算。保留旧版本直到在途任务结清。
+4. 使用 HTTP fixture 验证拒绝、未知受理、原 Request ID 查询、转存和权限。获准使用指定素材和预算后，在隔离 Preview 实测模型，核对账单、成片、画质和权利。
+5. 再按本指南的同模型路径增加模板配置，冻结模板版本与售价，完成模板级验收后单独批准发布。新增模板沿用现有独立页面、生成器和一次生成流程。[模型和映射器](../packages/video-core/src/mapper-catalog.ts) · [单次真实验收](CINEMATIC_PORTRAIT_SMOKE.md)

@@ -1,5 +1,5 @@
 import { crc32 } from 'node:zlib'
-import { PLATFORM_IMAGE_LIMITS } from '../../../video-core/src/input-image.ts'
+import { PLATFORM_IMAGE_LIMITS } from '@reelbam/video-core/input-image'
 
 const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex')
 const maxSections = 4096

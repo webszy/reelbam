@@ -12,6 +12,7 @@
   "vars": {
     "ENABLE_REAL_VIDEO_GENERATION": "false",
     "GENERATION_TEST_ONLY": "true",
+    "GENERATION_MAX_CONCURRENT_TASKS": "1",
     "APP_ENVIRONMENT": "development",
     "APP_URL": "http://localhost:3000",
     "NUXT_PUBLIC_SITE_URL": "http://localhost:3000",

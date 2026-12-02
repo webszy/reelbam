@@ -1,5 +1,5 @@
-import type { VideoObjectStore } from '../../../packages/data/src/video/protocol.ts'
-import type { VideoObjectBinding } from './bindings.ts'
+import type { VideoObjectStore } from '@reelbam/data/video/protocol'
+import type { VideoObjectBinding } from '@reelbam/data/video/output'
 import { headVideoObject, persistRemoteVideo } from './remote-output.ts'
 
 export function r2ObjectStore(bucket: VideoObjectBinding): VideoObjectStore {

@@ -1,5 +1,5 @@
 import { TemplateEngineError } from './errors.ts'
-import { isImageAssetId } from '../../video-core/src/input-image.ts'
+import { isImageAssetId } from '@reelbam/video-core/input-image'
 import type { NormalizedTemplateInputs, TemplateInputField } from './types.ts'
 
 const RESERVED_KEYS = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype'])

@@ -1,4 +1,4 @@
-import { OutputPersistenceError } from '../../../packages/data/src/video/output.ts'
+import { OutputPersistenceError } from '@reelbam/data/video/output'
 
 const invalid = () => new OutputPersistenceError('invalid_video_output')
 

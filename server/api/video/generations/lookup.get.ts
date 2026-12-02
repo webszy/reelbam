@@ -1,6 +1,6 @@
 import { getDatabase } from '../../../database/client'
 import { videoUser } from '../../../utils/video-access'
-import { readGenerationByKey } from '../../../../packages/data/src/video/rows'
+import { readGenerationByKey } from '@reelbam/data/video/rows'
 
 export default defineEventHandler(async (event) => {
   const user = await videoUser(event)

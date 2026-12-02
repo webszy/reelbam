@@ -35,7 +35,7 @@ import {
   buildOrderCreditGrantId,
   buildOrderCreditGrantTransactionIds,
   ensureOrderCreditFulfillment,
-} from '../../../server/api/webhooks/creem.post.ts'
+} from '../../../server/services/billing/webhook.ts'
 import {
   entitlementGrants,
   entitlementTransactions,

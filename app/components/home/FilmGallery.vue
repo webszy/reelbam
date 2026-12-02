@@ -103,7 +103,7 @@ function guardSwipeClick(event: MouseEvent) {
       <div ref="focus" class="film-focus">
         <NuxtLink
           id="selected-film" class="featured-film" :to="film.href" no-prefetch draggable="false"
-          :aria-label="film.type === 'published' ? `Create using the template for ${film.title}` : `Open the ${film.title} demo generator`"
+          :aria-label="film.type === 'published' ? `Create using the template for ${film.title}` : `Preview the ${film.title} concept`"
         >
           <template v-if="film.type === 'published'">
             <HomeFilmPreview :film="film" :play="play" @unavailable="unavailable" />
@@ -131,7 +131,7 @@ function guardSwipeClick(event: MouseEvent) {
       <p class="explore-hint">
         <span class="hint-cross" aria-hidden="true">✣</span>
         <span v-if="films.length > 1 && !paused" class="mouse-hint">Move to explore</span>
-        <span class="click-hint">{{ film.type === 'published' ? 'Click to create' : 'Try the demo' }}</span>
+        <span class="click-hint">{{ film.type === 'published' ? 'Click to create' : 'Preview concept' }}</span>
         <span v-if="films.length > 1" class="touch-hint">Swipe to explore</span>
       </p>
       <div class="transport">

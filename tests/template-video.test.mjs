@@ -353,3 +353,24 @@ test('the GA4 creation event carries only allowlisted metadata and omits the tas
   assert.deepEqual(events, [['event', 'video_download_clicked', { template_slug: 'portrait', task_id: 'gen_own', error_category: undefined,
     test_mode: true, environment: 'app.example', page_location: 'https://app.example/templates/portrait' }]])
 })
+
+for (const statusCode of [412, 428]) test(`HTTP ${statusCode} refreshes the quote and waits for explicit confirmation on the original key and asset`, async t => {
+  const keys = [], uploads = [], tags = []
+  let current = allow
+  const { form, close } = page(async (path, options) => {
+    if (path === '/api/video/access') return current
+    if (path === '/api/video/assets') { uploads.push(path); return { assetId: 'img_a' } }
+    if (path.endsWith('/lookup')) return { id: null }
+    if (path === '/api/video/generations') {
+      keys.push(options.headers['idempotency-key']); tags.push(options.headers['if-match'])
+      assert.equal(options.body.imageAssetId, 'img_a')
+      if (keys.length === 1) { current = { ...allow, creditCost: 14, quoteTag: '"updated"' }; throw Object.assign(new Error(), { statusCode }) }
+      return { id: 'gen_a' }
+    }
+    return result('gen_a')
+  })
+  t.after(close); await flush(); form.selectImage(photo('keep.png')); await form.upload(); await form.start(); await flush()
+  assert.equal(keys.length, 1); assert.equal(form.assetId.value, 'img_a'); assert.equal(form.pending.value.key, keys[0])
+  assert.match(form.error.value, /confirm again/i); assert.equal(form.access.value.creditCost, 14)
+  await form.start(); assert.deepEqual(keys, [keys[0], keys[0]]); assert.deepEqual(tags, [allow.quoteTag, current.quoteTag]); assert.equal(uploads.length, 1)
+})

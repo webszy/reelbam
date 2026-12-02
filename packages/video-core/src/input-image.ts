@@ -1,4 +1,4 @@
-import type { ImageLimits, InputImage } from '../../video-contracts/src/internal.ts'
+import type { ImageLimits, InputImage } from '@reelbam/video-contracts/internal'
 import { VideoValidationError } from './validation.ts'
 import { frozenCopy } from './value.ts'
 

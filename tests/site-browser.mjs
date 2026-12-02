@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { Miniflare, runtimeOptions } from '../workers/video-worker/test/local-runtime.mjs'
+import { pngFixture } from './fixtures/input-image.ts'
+import { listPrivateTemplateConfigs } from '../server/templates/private.ts'
+
+const origin = 'http://127.0.0.1:8787'
+const simulator = '/preview/single-image-generator'
+
+test('shipped public assets contain public template data and keep private execution on the server', async () => {
+  const directory = new URL('../.output/public/', import.meta.url)
+  const files = (await readdir(directory, { recursive: true })).filter(path => /\.(?:m?js|map|html|css|json|txt)$/i.test(path))
+  assert.ok(files.some(file => file.startsWith('_nuxt/') && file.endsWith('.js')))
+  const privateText = listPrivateTemplateConfigs().flatMap(template => [template.prompt, template.privateParams?.negative_prompt])
+    .filter(value => typeof value === 'string')
+  for (const file of files) {
+    const text = await readFile(new URL(file, directory), 'utf8')
+    assert.equal(privateText.some(value => text.includes(value.slice(0, 55))), false, `Private prompt in ${file}`)
+    assert.ok(!/unitPriceMicros|estimatedCostMicros|fal-kling-25-turbo-standard-i2v|queue\.fal\.run|fal\.media\/files\/|\/api\/video\/input\/img_[\w-]+\?/.test(text), file)
+    assert.ok(!/FAL_KEY|VIDEO_INPUT_SIGNING_KEY|NUXT_CLERK_SECRET_KEY|CREEM_(?:API_KEY|WEBHOOK_SECRET)|GENERATION_TEST_USER_IDS|runtime-clerk|fixture-only-signing-key/.test(text), file)
+    if (process.env.REELBAM_EXPECT_GENERATOR_PREVIEW !== '1') {
+      assert.ok(!text.includes(simulator) && !text.includes('Preview state controls') && !text.includes('Failed (Retry)'), `Simulator in ${file}`)
+    }
+  }
+})
+
+async function builtPage(t, enablePreview) {
+  const directory = await mkdtemp(join(tmpdir(), 'reelbam-routes-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const options = await runtimeOptions(directory, { withApp: true })
+  Object.assign(options.workers[0].bindings, { APP_ENVIRONMENT: 'production',
+    NUXT_PUBLIC_SITE_URL: 'https://reelbam.example', NUXT_PUBLIC_GENERATOR_PREVIEW: String(enablePreview) })
+  const runtime = new Miniflare(options)
+  t.after(() => runtime.dispose())
+  const { chromium } = createRequire(import.meta.url)(process.env.REELBAM_PLAYWRIGHT || 'playwright')
+  const browser = await chromium.launch({ channel: 'chrome', headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ reducedMotion: 'reduce' })
+  const writes = [], errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route('**/*', async route => {
+    const request = route.request(), url = new URL(request.url())
+    if (url.origin !== origin) return route.abort()
+    if (request.method() === 'POST') { writes.push(url.pathname); return route.fulfill({ status: 403, body: '' }) }
+    const result = await runtime.dispatchFetch(url, { method: request.method() })
+    const headers = Object.fromEntries(result.headers)
+    delete headers['content-length']
+    delete headers['content-encoding']
+    return route.fulfill({ status: result.status, headers, body: Buffer.from(await result.arrayBuffer()) })
+  })
+  return { page, writes, errors }
+}
+
+test('product routes, homepage slots, concept bookmarks, purchase actions and SEO in Chrome', { timeout: 120000 }, async t => {
+  const { page, writes, errors } = await builtPage(t, false)
+  async function visit(path, status = 200) {
+    assert.equal((await page.goto(origin + path)).status(), status, path)
+  }
+  const canonical = () => page.locator('link[rel=canonical]').getAttribute('href')
+  const noindex = () => page.locator('meta[name=robots]').getAttribute('content')
+  await visit('/')
+  assert.match(await page.title(), /ReelBam/)
+  assert.equal(await canonical(), 'https://reelbam.example/')
+  await page.waitForFunction(() => document.querySelector('#__nuxt')?.__vue_app__ && !document.querySelector('#__nuxt').__vue_app__.config.globalProperties.$nuxt.isHydrating)
+  assert.equal(await page.locator('.wall-tile').count(), 16)
+  const links = []
+  for (let i = 0; i < 16; i++) {
+    links.push(await page.locator('#selected-film').getAttribute('href'))
+    await page.getByRole('button', { name: 'Next template' }).click()
+  }
+  assert.equal(new Set(links).size, 16)
+  assert.equal(await page.locator('#selected-film').getAttribute('href'), links[0])
+  assert.equal(links[0], '/templates/night-walk')
+  for (const href of links.slice(1)) {
+    assert.match(href, /^\/demo_templates\?template=/)
+    await visit(href)
+    assert.match(await noindex(), /noindex/)
+    assert.match(await page.locator('.concept-art').innerText(), /Coming soon/)
+    assert.equal(await page.locator('.test-action').count(), 0)
+  }
+  await page.waitForFunction(() => document.querySelector('#__nuxt')?.__vue_app__ && !document.querySelector('#__nuxt').__vue_app__.config.globalProperties.$nuxt.isHydrating)
+  await page.locator('input[type=file]').setInputFiles({ name: 'concept.png', mimeType: 'image/png', buffer: pngFixture() })
+  await page.getByText('Image selected', { exact: true }).waitFor()
+  await visit('/demo_templates')
+  await visit('/demo_templates?template=unknown-concept', 404)
+  await visit('/templates')
+  assert.equal(await canonical(), 'https://reelbam.example/templates')
+  await page.locator('a[href="/templates/night-walk"]').first().click()
+  await page.waitForURL('**/templates/night-walk')
+  for (const slug of ['night-walk', 'cinematic-portrait']) {
+    await visit(`/templates/${slug}`)
+    assert.equal(await canonical(), `https://reelbam.example/templates/${slug}`)
+    assert.match(await noindex(), /noindex, nofollow/)
+    assert.equal(await page.locator('meta[property="og:url"]').getAttribute('content'), await canonical())
+    const primary = page.locator('.action-btn--primary'), credits = page.locator('.action-btn--secondary')
+    assert.match(await primary.innerText(), /Generate once/i)
+    assert.equal(await primary.isDisabled(), true)
+    assert.match(await primary.evaluate(e => getComputedStyle(e).backgroundColor), /248, 106, 36/)
+    assert.equal(await credits.isVisible(), true)
+    assert.match(await credits.innerText(), /credits/i)
+    assert.equal(await page.locator('.preview-controls').count(), 0)
+  }
+  await visit('/templates/unknown-template', 404)
+  await visit('/pricing')
+  assert.equal(await canonical(), 'https://reelbam.example/pricing')
+  await visit('/pricing?order=fixture')
+  assert.match(await noindex(), /noindex/)
+  for (const path of ['/login', '/my-creations', '/terms', '/privacy', '/refund-policy']) {
+    await visit(path)
+    assert.equal(await page.locator('h1').isVisible(), true, path)
+    assert.match(await noindex(), /noindex/)
+    assert.equal(await page.locator(`a[href="${simulator}"]`).count(), 0)
+  }
+  await visit(simulator, 404)
+  assert.deepEqual(writes, [])
+  assert.deepEqual(errors, [])
+})
+
+test('runtime preview flag only exposes the simulator in a Preview build', { timeout: 45000 }, async t => {
+  const { page, writes, errors } = await builtPage(t, true)
+  const response = await page.goto(origin + simulator)
+  if (process.env.REELBAM_EXPECT_GENERATOR_PREVIEW === '1') {
+    assert.equal(response.status(), 200)
+    assert.match(response.headers()['x-robots-tag'], /noindex/)
+    assert.match(await page.locator('meta[name=robots]').getAttribute('content'), /noindex/)
+    const controls = page.getByRole('complementary', { name: 'Preview state controls' })
+    if (!await controls.getByRole('button', { name: 'Completed', exact: true }).isVisible()) await controls.locator('.controls-toggle').click()
+    await controls.getByRole('button', { name: 'Completed', exact: true }).click()
+    await page.locator('[data-generator-state=completed]').waitFor()
+  } else {
+    assert.equal(response.status(), 404)
+    assert.equal(await page.locator('.preview-controls').count(), 0)
+  }
+  assert.deepEqual(writes, [])
+  assert.deepEqual(errors, [])
+})

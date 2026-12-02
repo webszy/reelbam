@@ -20,34 +20,14 @@ import type {
 
 definePageMeta({
   layout: false,
+  middleware() {
+    if (String(useRuntimeConfig().public.generatorPreview) !== 'true') {
+      throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
+    }
+  },
 })
 
-/**
- * Preview route environment check:
- * - Blocks live production custom domains with HTTP 404.
- * - Never exposes developer Preview Controls in live production.
- * - Always emits `noindex, nofollow, noarchive`.
- */
-const requestUrl = useRequestURL()
-const event = useRequestEvent()
-const robotsHeader = useResponseHeader('X-Robots-Tag')
-robotsHeader.value = 'noindex, nofollow, noarchive'
-
-const isPreviewAllowedHost = computed(() => {
-  const host = requestUrl.hostname.toLowerCase()
-  return import.meta.dev
-    || host === 'localhost'
-    || host === '127.0.0.1'
-    || host === '[::1]'
-    || host.endsWith('.workers.dev')
-})
-
-if (import.meta.server && event) {
-  const cfEnv = (event.context as { cloudflare?: { env?: { APP_ENVIRONMENT?: string } } })?.cloudflare?.env
-  if (cfEnv?.APP_ENVIRONMENT === 'production' && !isPreviewAllowedHost.value) {
-    throw createError({ statusCode: 404, statusMessage: 'Page not found', fatal: true })
-  }
-}
+useResponseHeader('X-Robots-Tag').value = 'noindex, nofollow, noarchive'
 
 const template = MOCK_NEON_RAIN_WALK_TEMPLATE
 const pageData = MOCK_NEON_RAIN_WALK_PAGE_DATA
@@ -412,7 +392,6 @@ onBeforeUnmount(() => {
 
     <!-- Decoupled Preview Controls (Development/Preview Only — ZERO Template Switcher) -->
     <aside
-      v-if="isPreviewAllowedHost"
       class="preview-controls"
       :class="{ 'is-collapsed': !devControlsOpen }"
       aria-label="Preview state controls"

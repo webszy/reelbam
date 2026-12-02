@@ -1,5 +1,5 @@
-import type { Capability, GenerationInput, GenerationMode } from '../../video-contracts/src/public.ts'
-import type { InputImage, JsonObject, ProviderModelExecution, RouteSnapshot } from '../../video-contracts/src/internal.ts'
+import type { Capability, GenerationInput, GenerationMode } from '@reelbam/video-contracts'
+import type { InputImage, JsonObject, ProviderModelExecution, RouteSnapshot } from '@reelbam/video-contracts/internal'
 import { ProviderError, type GenerationOutput } from './provider.ts'
 import { assertImageFits, resolveImageLimits } from './input-image.ts'
 import { estimateCost, resolveRetail } from './pricing.ts'

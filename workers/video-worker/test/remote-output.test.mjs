@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { Miniflare } from '../../../node_modules/.pnpm/miniflare@4.20260722.0/node_modules/miniflare/dist/src/index.js'
+import { Miniflare } from './local-runtime.mjs'
 
 const url = 'https://v3b.fal.media/files/result.mp4'
 const output = { kind: 'remote', url }

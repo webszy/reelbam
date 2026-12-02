@@ -1,9 +1,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { createDatabase } from '../../../packages/data/src/client.ts'
-import { readAsset, readGeneration } from '../../../packages/data/src/video/rows.ts'
+import { createDatabase } from '@reelbam/data/client'
+import { readAsset, readGeneration } from '@reelbam/data/video/rows'
 import type { VideoWorkerEnv } from './bindings.ts'
-import type { AssetUrlResolver } from '../../../packages/video-core/src/mappers.ts'
-import { isImageAssetId } from '../../../packages/video-core/src/input-image.ts'
+import type { AssetUrlResolver } from '@reelbam/video-core/mappers'
+import { isImageAssetId } from '@reelbam/video-core/input-image'
 
 export const INPUT_TTL = 7200
 

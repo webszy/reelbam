@@ -22,17 +22,37 @@ export interface GenerationBooking {
 /** D1 evaluates these predicates again inside the same write transaction as the debit. */
 type AdmissionQuote = Pick<GenerationBooking, 'estimatedCostMicros' | 'budget'>
 
+// All expressions refer to video_generations AS g. Inspection and the atomic INSERT use the same predicates.
+export const occupiesSlot = sql`g.estimated_cost_micros is not null and (
+  g.status in ('queued','submitting','submission_unknown','processing','storing') or
+  (g.status = 'needs_review' and exists (select 1 from video_attempts a where a.generation_id = g.id and
+    (a.acceptance_status = 'unknown' or (a.acceptance_status = 'not_submitted' and
+       (a.submitted_at is not null or json_extract(a.recovery_metadata,'$.phase') = 'dispatch_started'))
+     or (a.acceptance_status = 'accepted' and coalesce(g.provider_phase,'') != 'COMPLETED'
+       and json_extract(a.recovery_metadata,'$.storageStartedAtMs') is null)))))`
+
+export function budgetExposure(now: Date) {
+  const start = Math.floor(now.getTime() / 86_400_000) * 86400
+  const actual = sql`(select sum(c.amount_micros) from video_provider_costs c join video_attempts a on a.id=c.attempt_id
+    where a.generation_id=g.id and c.cost_kind='actual' and c.currency='USD')`
+  const accepted = sql`exists (select 1 from video_attempts a where a.generation_id=g.id and a.acceptance_status in ('unknown','accepted'))`
+  const awaitingBill = sql`exists (select 1 from video_attempts a where a.generation_id=g.id
+    and json_extract(a.recovery_metadata,'$.awaitingBill')=1)`
+  const billedToday = sql`exists (select 1 from video_provider_costs c join video_attempts a on a.id=c.attempt_id
+    where a.generation_id=g.id and c.cost_kind='actual' and c.currency='USD' and c.observed_at>=${start})`
+  return sql`case when g.estimated_cost_micros is null then 0
+    when g.status not in ('failed','succeeded') then max(g.estimated_cost_micros,coalesce(${actual},0))
+    when ${awaitingBill} and ${actual} is null then g.estimated_cost_micros
+    when coalesce(g.terminal_at,g.created_at)>=${start} or ${billedToday} then coalesce(${actual},
+      case when g.status='succeeded' or ${accepted} then g.estimated_cost_micros else 0 end)
+    else 0 end`
+}
+
 export function bookingAllowed(booking: AdmissionQuote, now: Date) {
   const { estimatedCostMicros: estimate, budget } = booking
-  const start = Math.floor(now.getTime() / 86_400_000) * 86400
-  const active = sql`status in ('queued','submitting','submission_unknown','processing','storing','needs_review')`
   return sql`${estimate} between 1 and ${budget.maxTaskMicros}
-    and (select count(*) from video_generations where estimated_cost_micros is not null and ${active}) < ${budget.maxConcurrent}
-    and (select coalesce(sum(estimated_cost_micros), 0) from video_generations g
-      where estimated_cost_micros is not null and (${active} or
-        (coalesce(terminal_at, created_at) >= ${start} and
-          (status = 'succeeded' or exists (select 1 from video_attempts a
-            where a.generation_id = g.id and a.acceptance_status in ('accepted','unknown'))))))
+    and (select count(*) from video_generations g where ${occupiesSlot}) < ${budget.maxConcurrent}
+    and (select coalesce(sum(${budgetExposure(now)}), 0) from video_generations g where g.estimated_cost_micros is not null)
       <= ${budget.dailyMicros - estimate}`
 }
 

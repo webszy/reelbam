@@ -1,9 +1,9 @@
 /** Server-only template prompts. Do not import this module from app code or shared catalog data. */
-import type { GenerationMode, GenerationParameters } from '../../packages/video-contracts/src/public.ts'
-import type { ImageLimits, JsonObject } from '../../packages/video-contracts/src/internal.ts'
-import { compileTemplatePrompt, TemplateEngineError, validateTemplateInputs, type TemplateInputField } from '../../packages/template-core/src/index.ts'
+import type { GenerationMode, GenerationParameters } from '@reelbam/video-contracts'
+import type { ImageLimits, JsonObject } from '@reelbam/video-contracts/internal'
+import { compileTemplatePrompt, TemplateEngineError, validateTemplateInputs, type TemplateInputField } from '@reelbam/template-core'
 import { getTemplateBySlug } from '../../shared/templates.ts'
-import { STANDARD_I2V } from '../../packages/video-core/src/fal-catalog.ts'
+import { STANDARD_I2V } from '@reelbam/video-core/fal-catalog'
 
 export interface PrivateTemplateConfig {
   readonly templateId: string

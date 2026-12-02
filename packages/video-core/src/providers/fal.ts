@@ -1,4 +1,4 @@
-import type { JsonObject, ProviderJobHandle, RouteSnapshot } from '../../../video-contracts/src/internal.ts'
+import type { JsonObject, ProviderJobHandle, RouteSnapshot } from '@reelbam/video-contracts/internal'
 import { ProviderError, type ProviderAdapter, type ProviderErrorCode, type ProviderStatus, type ProviderSubmission, type SubmitResult } from '../provider.ts'
 import { isRecord } from '../value.ts'
 import { falMediaUrl } from './fal-media.ts'
@@ -122,7 +122,10 @@ export class FalProviderAdapter implements ProviderAdapter {
     const data = await jsonRecord(observed).catch(() => { throw new ProviderError('invalid_result', 'Status unavailable') })
     if (data.request_id !== handle.jobId) throw new ProviderError('invalid_result', 'Request identity mismatch')
     const responseUrl = requestUrl(data.response_url, handle.jobId) ?? requestUrl(handle.metadata.response_url, handle.jobId)
-    if (responseUrl && responseUrl !== handle.metadata.response_url) await saveMetadata?.({ ...handle.metadata, response_url: responseUrl })
+    const completed = data.status === 'COMPLETED'
+    if ((responseUrl && responseUrl !== handle.metadata.response_url) || (completed && handle.metadata.status !== 'COMPLETED')) {
+      await saveMetadata?.({ ...handle.metadata, ...(responseUrl ? { response_url: responseUrl } : {}), ...(completed ? { status: 'COMPLETED' } : {}) })
+    }
     if (data.status === 'IN_QUEUE' || data.status === 'IN_PROGRESS') return { state: 'pending', phase: data.status }
     if (data.status !== 'COMPLETED') throw new ProviderError('invalid_result', 'Unknown queue state')
     const failed = (code: ProviderErrorCode): ProviderStatus => ({ state: 'failed', failure: { code, message: code }, cost })

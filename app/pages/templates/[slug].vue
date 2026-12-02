@@ -60,6 +60,8 @@ useHead(() => {
 <template>
   <TemplateLanding
     v-if="view" :key="view.template.id"
-    :title="view.template.title" :generator="view.generator" :page="view.page"
-  />
+    :title="view.template.title" :page="view.page"
+  >
+    <CreationTemplateGenerator :generator="view.generator" />
+  </TemplateLanding>
 </template>

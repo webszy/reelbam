@@ -11,6 +11,9 @@ const creemPaymentEnabled = process.env.NUXT_CREEM_PAYMENT_ENABLED === 'true'
 export default defineNuxtConfig({
   compatibilityDate: '2026-07-24',
   devtools: { enabled: true },
+  // Exclude the simulator and its mock data from the production route graph.
+  ignore: process.env.NODE_ENV === 'development' || process.env.REELBAM_GENERATOR_PREVIEW === '1'
+    ? [] : ['**/pages/preview/**'],
   modules: ['@nuxt/eslint', '@nuxt/ui', ...(clerkConfigured ? [clerkModule] : [])],
   build: { transpile: ['@clerk/nuxt'] },
   css: ['~/assets/css/main.css'],
@@ -28,7 +31,7 @@ export default defineNuxtConfig({
     clerk: { secretKey: '' },
     public: {
       siteName: 'ReelBam', siteUrl: 'http://localhost:3000', siteDescription: 'Explore AI video templates and create videos with ReelBam.',
-      clerkConfigured, creemPaymentEnabled,
+      clerkConfigured, creemPaymentEnabled, generatorPreview: process.env.NODE_ENV === 'development',
       clerk: { publishableKey: '' },
     },
   },

@@ -4,7 +4,6 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { Miniflare } from '../../../node_modules/.pnpm/miniflare@4.20260722.0/node_modules/miniflare/dist/src/index.js'
 import { createDatabase } from '../../../packages/data/src/client.ts'
 import { createGeneration } from '../../../server/services/video/create-generation.ts'
 import { dispatchDueOutbox } from '../../../packages/data/src/video/dispatch.ts'
@@ -14,7 +13,7 @@ import { r2ObjectStore } from '../src/storage.ts'
 import { MOCK_FIXTURE_BYTES, MOCK_FIXTURE_SHA256 } from '../src/fixture.ts'
 import { pngFixture } from '../../../tests/fixtures/input-image.ts'
 import { getCreation, ownedOutput } from '../../../packages/data/src/video/creations.ts'
-import { runtimeOptions, migrate, seed } from './local-runtime.mjs'
+import { Miniflare, runtimeOptions, migrate, seed } from './local-runtime.mjs'
 import { webVideoApi } from './web-video-api.mjs'
 import { getPrivateTemplateConfig } from '../../../server/templates/private.ts'
 
@@ -153,9 +152,19 @@ async function exerciseFalTemplate(slug) {
     }
     assert.equal((await api('/api/video/generations', { ...create, headers: { ...create.headers, 'if-match': '"stale-quote"' } })).status, 412)
     assert.equal(await getAvailableCredits(db, 'runtime-user', new Date()), 26)
-    const created = await api('/api/video/generations', create)
-    assert.equal(created.status, 202)
-    const { id } = await created.json()
+    const unquoted = { ...create, headers: { ...create.headers } }
+    delete unquoted.headers['if-match']
+    assert.equal((await api('/api/video/generations', unquoted)).status, 428)
+    assert.equal(await getAvailableCredits(db, 'runtime-user', new Date()), 26)
+    const concurrent = await Promise.all([api('/api/video/generations', create), api('/api/video/generations', create)])
+    assert.deepEqual(concurrent.map(res => res.status).sort(), [200, 202])
+    const { id } = await concurrent[0].json()
+    assert.deepEqual(await concurrent[1].json(), { id })
+    web.GENERATION_ENABLE_FAL = 'false'
+    assert.deepEqual(await (await api('/api/video/generations', unquoted)).json(), { id })
+    assert.deepEqual(await (await api('/api/video/generations', { ...create, headers: { ...create.headers, 'if-match': 'obsolete' } })).json(), { id })
+    assert.equal((await api('/api/video/generations', { ...unquoted, body: JSON.stringify({ templateSlug: 'another', imageAssetId: assetId }) })).status, 409)
+    web.GENERATION_ENABLE_FAL = 'true'
     assert.deepEqual(await (await api('/api/video/generations', create)).json(), { id })
     assert.deepEqual(await (await api('/api/video/generations/lookup', { headers: create.headers })).json(), { id })
     assert.deepEqual(await (await api('/api/video/generations/lookup', { headers: create.headers }, 'viewer-clerk')).json(), { id: null })
@@ -276,7 +285,15 @@ async function exerciseFalTemplate(slug) {
     assert.equal(done.width, null)
     assert.deepEqual((await (await api('/api/video/generations')).json()).items, [done])
     const unavailableMedia = await webVideoApi({ ...web, VIDEO_BUCKET: { async head() { throw new Error('fixture R2 read failure') } } })
-    for (const path of ['/api/video/generations', `/api/video/generations/${id}`, done.videoUrl]) {
+    const partial = await unavailableMedia('/api/video/generations')
+    assert.equal(partial.status, 200)
+    assert.equal(partial.headers.get('cache-control'), 'private, no-store')
+    const { items } = await partial.json()
+    assert.deepEqual(items.map(item => [item.id, item.status, item.videoUrl]), [[id, 'needs_review', null]])
+    assert.doesNotMatch(JSON.stringify(items), /fixture R2 read failure/)
+    assert.equal((await binding.prepare('select output_unavailable from video_assets where object_key=?').bind(output.key).first()).output_unavailable, 0)
+    assert.deepEqual((await (await api('/api/video/generations?filter=completed')).json()).items, [done])
+    for (const path of [`/api/video/generations/${id}`, done.videoUrl]) {
       const failed = await unavailableMedia(path)
       assert.equal(failed.status, 503)
       assert.equal(failed.headers.get('cache-control'), 'private, no-store')

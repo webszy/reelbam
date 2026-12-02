@@ -1,7 +1,7 @@
 import type { GenerationInput, GenerationMode, GenerationParameters } from '@reelbam/video-contracts'
 import type { ImageLimits, InputImage, JsonObject, RouteSnapshot } from '@reelbam/video-contracts/internal'
-import type { ModelRegistry } from '../../video-core/src/model-registry.ts'
-import type { ProviderRegistry } from '../../video-core/src/providers/registry.ts'
+import type { ModelRegistry } from '@reelbam/video-core/model-registry'
+import type { ProviderRegistry } from '@reelbam/video-core/providers/registry'
 
 export type TemplateEnvironment = 'development' | 'test' | 'production'
 export type TemplateStatus = 'published' | 'draft' | 'archived' | 'preview'

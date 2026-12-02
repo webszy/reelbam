@@ -119,11 +119,17 @@ export function useTemplateVideo(slug: string) {
       if (epoch !== session) return
       const result = cause as { statusCode?: number, data?: { statusMessage?: string } }
       const reason = result.data?.statusMessage
-      if (submitting && [400, 403, 409, 412, 413, 415, 422].includes(result.statusCode ?? 0)) {
+      if (submitting && (result.statusCode === 412 || result.statusCode === 428)) {
+        await quote()
+        if (epoch === session && access.value) error.value = 'Review the updated quote and confirm again.'
+      }
+      else if (submitting && reason === 'Request key already used') {
+        error.value = 'This request key is already in use. Recover the existing request to check it.'
+      }
+      else if (submitting && [400, 403, 409, 413, 415, 422].includes(result.statusCode ?? 0)) {
         forgetPending()
         if (reason === 'Image unavailable') photo.reset()
-        error.value = result.statusCode === 412 ? 'The price changed. Review the updated quote and confirm again.'
-          : reason === 'Insufficient test credits' ? 'Insufficient test Credits for this generation.'
+        error.value = reason === 'Insufficient test credits' ? 'Insufficient test Credits for this generation.'
           : reason === 'Test budget or concurrency limit reached' ? 'The test limit has been reached. Check again later.'
             : reason === 'Image unavailable' ? 'This upload is unavailable. Please choose your photo again.'
               : result.statusCode === 403 ? 'Test generation is unavailable for this account or model.' : 'The request could not be accepted. Check the template and image.'

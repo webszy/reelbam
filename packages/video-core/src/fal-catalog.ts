@@ -1,5 +1,5 @@
-import type { Capability, LogicalModel } from '../../video-contracts/src/public.ts'
-import type { ProviderRoute } from '../../video-contracts/src/internal.ts'
+import type { Capability, LogicalModel } from '@reelbam/video-contracts'
+import type { ProviderRoute } from '@reelbam/video-contracts/internal'
 import { ModelRegistry } from './model-registry.ts'
 import { videoMappers } from './mapper-catalog.ts'
 import { FAL_ADAPTER_VERSION } from './providers/fal.ts'

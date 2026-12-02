@@ -1,5 +1,5 @@
 import { AppError, CheckoutError } from '../utils/errors'
-import { createDatabase } from '../../packages/data/src/client.ts'
+import { createDatabase } from '@reelbam/data/client'
 
 type ServerEvent = Parameters<typeof getRequestURL>[0]
 

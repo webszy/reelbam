@@ -61,3 +61,9 @@ export interface PublicGeneration {
   readonly errorCode: string | null
   readonly outputAssetId: string | null
 }
+
+export interface RetailPrice {
+  readonly creditCost: number
+  readonly singlePriceCents: number
+  readonly currency: string
+}

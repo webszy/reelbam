@@ -1,4 +1,4 @@
-import type { JsonObject } from '../../../video-contracts/src/internal.ts'
+import type { JsonObject } from '@reelbam/video-contracts/internal'
 import { isImageAssetId } from '../input-image.ts'
 import type { ModelInputMapper, ModelOutputMapper } from '../mappers.ts'
 import { ProviderError } from '../provider.ts'

@@ -4,18 +4,18 @@ import {
   resolveTemplateGeneration,
   TemplateEngineError,
   TemplateRegistry,
-} from '../../packages/template-core/src/index.ts'
+} from '@reelbam/template-core'
 import type {
   TemplateDefinition, TemplateGenerationResolution, TemplateIdentity, TemplateResolverContext,
-} from '../../packages/template-core/src/index.ts'
+} from '@reelbam/template-core'
 import { createHash } from 'node:crypto'
 import { DEMO_TEMPLATES, singleGenerationOffer } from '../../shared/templates.ts'
 import { SINGLE_GENERATION_PRODUCTS } from '../../shared/billing-catalog.ts'
-import type { RetailPrice } from '../../packages/video-contracts/src/internal.ts'
-import type { CreditQuoteSnapshot } from '../../packages/data/src/credits/contract.ts'
-import type { SingleGenerationScope } from '../../packages/data/src/schema/billing-values.ts'
-import { frozenCopy } from '../../packages/video-core/src/value.ts'
-import { estimateSnapshotCost, resolveRetail } from '../../packages/video-core/src/pricing.ts'
+import type { RetailPrice } from '@reelbam/video-contracts'
+import type { CreditQuoteSnapshot } from '@reelbam/data/credits/contract'
+import type { SingleGenerationScope } from '@reelbam/data/schema'
+import { frozenCopy } from '@reelbam/video-core/value'
+import { estimateSnapshotCost, resolveRetail } from '@reelbam/video-core/pricing'
 import type { PublicTemplate } from '../../shared/templates.ts'
 import { listPrivateTemplateConfigs } from './private.ts'
 import type { PrivateTemplateConfig } from './private.ts'

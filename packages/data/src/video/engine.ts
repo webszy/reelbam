@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
 import { videoGenerations } from '../schema/video.ts'
 import type { JsonObject, RouteSnapshot } from '@reelbam/video-contracts/internal'
-import { ProviderError } from '../../../video-core/src/provider.ts'
-import type { GenerationOutput, ProviderAdapter, ProviderCost, ProviderSubmission } from '../../../video-core/src/provider.ts'
-import type { ProviderRegistry } from '../../../video-core/src/providers/registry.ts'
-import type { ProviderAssets } from '../../../video-core/src/mappers.ts'
-import type { GenerationEvent } from '../../../video-core/src/state-machine.ts'
+import { ProviderError } from '@reelbam/video-core/provider'
+import type { GenerationOutput, ProviderAdapter, ProviderCost, ProviderSubmission } from '@reelbam/video-core/provider'
+import type { ProviderRegistry } from '@reelbam/video-core/providers/registry'
+import type { ProviderAssets } from '@reelbam/video-core/mappers'
+import type { GenerationEvent } from '@reelbam/video-core/state-machine'
 import type { Database } from '../client.ts'
 import { videoReturnOperationKey } from '../credits/contract.ts'
 import { returnCreditsForFailedGeneration } from '../credits/return.ts'
@@ -39,7 +39,7 @@ export interface VideoEngineDeps {
   readonly clock: { nowMs(): number }
   readonly workerId: string
   readonly environment: 'test' | 'development' | 'production'
-  readonly fixture: { readonly fixtureId: string, readonly bytes: Uint8Array, readonly contentType: string, readonly contentHash: string }
+  readonly fixture?: { readonly fixtureId: string, readonly bytes: Uint8Array, readonly contentType: string, readonly contentHash: string }
   readonly limits?: Partial<VideoLimits>
   readonly authorizeInput?: (generation: GenerationRow, now: Date) => Promise<ProviderAssets | null>
 }
@@ -70,7 +70,7 @@ export async function handleVideoMessage(
   if (generation.status === 'storing' && storageExpired(deps, generation, latest, now)) {
     if (latest?.leaseUntil && latest.leaseUntil > now) return source === 'maintenance' ? 'ack' : 'retry'
     // Remote storage gets one object reconciliation in the queue consumer, even after its deadline.
-    if (!latest || !remoteDescriptor(latest)) {
+    if (!latest || !generation.routeSnapshot.execution) {
       return moveNeedsReview(deps, generation, 'storage_deadline_exceeded')
     }
   }
@@ -329,7 +329,7 @@ async function pollStep(deps: VideoEngineDeps, generation: GenerationRow, attemp
     if (status.failure.code === 'invalid_result') return moveNeedsReview(deps, generation, 'invalid_result', attempt, lease)
     return settleFailure(deps, generation, attempt, lease, 'provider_failed', status.failure.code, attempt.providerRequestId)
   }
-  if (status.output.kind === 'fixture' && (generation.routeSnapshot.execution || status.output.fixtureId !== deps.fixture.fixtureId)) {
+  if (status.output.kind === 'fixture' && (generation.routeSnapshot.execution || status.output.fixtureId !== deps.fixture?.fixtureId)) {
     return moveNeedsReview(deps, generation, 'fixture_mismatch', attempt, lease)
   }
   const now = nowOf(deps)
@@ -369,6 +369,7 @@ async function storeStep(deps: VideoEngineDeps, generation: GenerationRow, attem
   const destination = remoteDestination(deps, generation, attempt)
   const metadata = providerMetadata(attempt.recoveryMetadata)
   let remote = remoteDescriptor(attempt)
+  const remoteWork = Boolean(generation.routeSnapshot.execution || remote)
   const fields = { generationId: generation.id, providerId: attempt.providerId, providerModelId: generation.routeSnapshot.providerModelId,
     providerRequestId: attempt.providerRequestId }
   let hash: string
@@ -378,7 +379,7 @@ async function storeStep(deps: VideoEngineDeps, generation: GenerationRow, attem
   try {
     const headStarted = Date.now()
     const expired = storageExpired(deps, generation, attempt, nowOf(deps))
-    const existing = remote && (count > 0 || expired) ? await deps.store.head(destination.key) : null
+    const existing = remoteWork && (count > 0 || expired || attempt.recoveryMetadata?.reviews) ? await deps.store.head(destination.key) : null
     if (!existing) {
       if (expired) return moveNeedsReview(deps, generation, 'storage_deadline_exceeded', attempt, lease)
       if (count >= policy.maxStorageAttempts) return moveNeedsReview(deps, generation,
@@ -386,7 +387,7 @@ async function storeStep(deps: VideoEngineDeps, generation: GenerationRow, attem
       if (!(await reserveWork(deps, generation, attempt, lease, 'storageCount', count, policy.maxStorageAttempts))) return 'retry'
       reserved = true
     }
-    if (remote) {
+    if (remoteWork) {
       key = destination.key
       const context: OutputPersistenceContext = { ...fields, assetId: destination.assetId, userId: generation.userId, objectKey: key,
         tempKey: tempOutputKey(deps.environment, generation.id, attempt.id, lease.token), maximumFileSize: policy.maximumFileSize,
@@ -398,12 +399,12 @@ async function storeStep(deps: VideoEngineDeps, generation: GenerationRow, attem
       }
       let saved
       if (existing) {
-        saved = { ...verifyRemoteObject(existing, context, remote.fileSize), recovered: true, downloadDurationMs: 0, storageDurationMs: Date.now() - headStarted }
+        saved = { ...verifyRemoteObject(existing, context, remote?.fileSize), recovered: true, downloadDurationMs: 0, storageDurationMs: Date.now() - headStarted }
       }
       else {
         const adapter = adapterFor(deps, generation.routeSnapshot)
         if (!deps.store.persistRemote || !adapter?.trustedMediaUrl) return moveNeedsReview(deps, generation, 'storage_unavailable', attempt, lease)
-        if (count > 0 && metadata) {
+        if ((count > 0 || !remote) && metadata) {
           const handle = { jobId: attempt.providerRequestId, providerId: attempt.providerId, metadata,
             providerModelId: context.providerModelId, adapterVersion: generation.routeSnapshot.adapterVersion }
           const refreshed = await adapter.getStatus(handle, generation.routeSnapshot, saveProviderMetadata(deps, attempt, lease)).catch(error => {
@@ -416,6 +417,7 @@ async function storeStep(deps: VideoEngineDeps, generation: GenerationRow, attem
             if (saved === 'conflict') return 'retry'
           }
         }
+        if (!remote) throw new OutputPersistenceError('output_remote_missing')
         saved = await deps.store.persistRemote(context, remote, adapter.trustedMediaUrl)
       }
       hash = saved.contentHash
@@ -425,9 +427,9 @@ async function storeStep(deps: VideoEngineDeps, generation: GenerationRow, attem
         storageDurationMs: saved.storageDurationMs, outputBytes: byteSize }))
     }
     else {
+      if (!deps.fixture || deps.environment === 'production') return moveNeedsReview(deps, generation, 'output_descriptor_missing', attempt, lease)
       hash = createHash('sha256').update(deps.fixture.bytes).digest('hex')
       byteSize = deps.fixture.bytes.byteLength
-      if (generation.routeSnapshot.execution) return moveNeedsReview(deps, generation, 'output_descriptor_missing', attempt, lease)
       if (metadata?.fixtureId !== deps.fixture.fixtureId || deps.fixture.contentType !== 'video/mp4'
         || !byteSize || byteSize > MAX_OUTPUT_BYTES || hash !== deps.fixture.contentHash) {
         return settleFailure(deps, generation, attempt, lease, 'storage_irrecoverable', 'storage_validation_failed', attempt.providerRequestId)
@@ -448,8 +450,8 @@ async function storeStep(deps: VideoEngineDeps, generation: GenerationRow, attem
       outputPersistenceAttempt: reserved ? count + 1 : count, errorCode: code,
       ...(error instanceof OutputPersistenceError ? error.metrics : {}) }))
     // Even a failed final PUT reply can hide a committed object. The next delivery may HEAD it, but cannot download again.
-    if (code === 'storage_object_mismatch' || count >= policy.maxStorageAttempts || (!remote && count + 1 >= policy.maxStorageAttempts)) {
-      return moveNeedsReview(deps, generation, remote ? code : 'storage_budget_exhausted', attempt, lease)
+    if (code === 'storage_object_mismatch' || count >= policy.maxStorageAttempts || (!remoteWork && count + 1 >= policy.maxStorageAttempts)) {
+      return moveNeedsReview(deps, generation, remoteWork ? code : 'storage_budget_exhausted', attempt, lease)
     }
     if (!reserved && !(await reserveWork(deps, generation, attempt, lease, 'storageCount', count, policy.maxStorageAttempts))) return 'retry'
     return reschedule(deps, generation, attempt, lease, 'store_output', count + 1, undefined, undefined, code)
@@ -633,8 +635,10 @@ function checkpoint(deps: VideoEngineDeps, generation: GenerationRow, attempt: A
 }
 function saveProviderMetadata(deps: VideoEngineDeps, attempt: AttemptRow, lease: Lease) {
   return async (metadata: JsonObject) => {
+    const now = nowOf(deps)
     const result = await commitVideoBatch(deps.database, [
-      attemptObservation(deps.database, attempt.id, lease, nowOf(deps), 'providerMetadata', metadata),
+      attemptObservation(deps.database, attempt.id, lease, now, 'providerMetadata', metadata),
+      ...(metadata.status === 'COMPLETED' ? [observePhase(deps, attempt.generationId, 'COMPLETED', now)] : []),
     ])
     if (result === 'conflict') throw new AttemptLeaseLost()
   }
@@ -673,7 +677,8 @@ export function eventFor(generation: GenerationRow): VideoOutboxEventType {
     : generation.status === 'processing' || generation.status === 'submission_unknown' ? 'poll_status' : 'start_submission'
 }
 function storageExpired(deps: VideoEngineDeps, generation: GenerationRow, attempt: AttemptRow | null, now: Date): boolean {
-  const started = metaNumber(attempt?.recoveryMetadata, 'storageStartedAtMs') ?? generation.updatedAt.getTime()
+  const started = metaNumber(attempt?.recoveryMetadata, 'storageRecoveryStartedAtMs')
+    ?? metaNumber(attempt?.recoveryMetadata, 'storageStartedAtMs') ?? generation.updatedAt.getTime()
   return now.getTime() >= started + limits(deps).storageTimeoutMs
 }
 function metaNumber(value: unknown, key: string): number | null {

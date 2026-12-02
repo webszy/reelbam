@@ -2,11 +2,13 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { entitlementGrants, entitlementTransactions } from '../../../packages/data/src/schema/billing.ts'
 import { readFileSync, realpathSync } from 'node:fs'
+import { migrationFiles } from '../../../scripts/migrations.ts'
 import { join } from 'node:path'
 
 const root = fileURLToPath(new URL('../../..', import.meta.url))
 const require = createRequire(realpathSync(join(root, 'node_modules/wrangler/package.json')))
 const { build } = require('esbuild')
+export const { Miniflare } = require('miniflare')
 
 export async function runtimeOptions(directory, { withApp = false } = {}) {
   const bundle = await build({ entryPoints: [join(root, 'workers/video-worker/src/index.ts')],
@@ -39,13 +41,15 @@ export async function runtimeOptions(directory, { withApp = false } = {}) {
 }
 
 export async function migrate(binding, beforeAssetMigration) {
-  for (const file of ['0000_fast_magdalene.sql', '0001_video_business.sql', '0002_provider_cost_check.sql', '0003_ledger_integrity.sql', '0004_v1_pricing.sql', '0005_video_generation_booking.sql']) {
+  const files = migrationFiles()
+  const assetMigration = files.indexOf('0006_input_asset_management.sql')
+  for (const file of files.slice(0, assetMigration)) {
     for (const statement of readFileSync(join(root, 'drizzle', file), 'utf8').split('--> statement-breakpoint')) {
       if (statement.trim()) await binding.prepare(statement).run()
     }
   }
   await beforeAssetMigration?.()
-  for (const file of ['0006_input_asset_management.sql', '0007_output_availability.sql']) {
+  for (const file of files.slice(assetMigration)) {
     const migration = readFileSync(join(root, 'drizzle', file), 'utf8')
     await binding.batch(migration.split('--> statement-breakpoint').filter(sql => sql.trim()).map(sql => binding.prepare(sql)))
   }

@@ -2,7 +2,7 @@ import type {
   SingleImageInputConfig,
   SingleImageTemplateConfig,
   SingleImageTemplatePageData,
-} from '../app/components/generator/single-image/types'
+} from './single-image-template'
 import { formatProductPrice } from './billing-catalog'
 import { getTemplateBySlug, listPublishedTemplates, singleGenerationOffer, type PublicTemplate } from './templates'
 

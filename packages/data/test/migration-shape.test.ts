@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { checkAppliedMigrations, migrationFiles } from '../../../scripts/migrations.ts'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 
@@ -67,7 +68,7 @@ describe('增量迁移形状', () => {
     assert.equal(journal.entries[5]?.tag, '0005_video_generation_booking')
     assert.equal(journal.entries[6]?.tag, '0006_input_asset_management')
     assert.equal(journal.entries[7]?.tag, '0007_output_availability')
-    assert.equal(journal.entries.length, 8)
+    assert.deepEqual(journal.entries.map((entry: { tag: string }) => `${entry.tag}.sql`), migrationFiles())
   })
 
   it('0001 只创建七张新表，不 DROP 或 ALTER', () => {
@@ -221,15 +222,15 @@ describe('增量迁移形状', () => {
   it('兼容入口不再保留第二份表定义，data 不引用 server', () => {
     const schemaEntry = read('server/database/schema/index.ts')
     assert.equal(schemaEntry.includes('sqliteTable'), false)
-    assert.equal(schemaEntry.includes('../../../packages/data/src/schema/index.ts'), true)
+    assert.equal(schemaEntry.includes('@reelbam/data/schema'), true)
     const config = read('drizzle.config.ts')
     assert.equal(config.includes('./packages/data/src/schema/index.ts'), true)
     assert.equal(config.includes('./server/database/schema/index.ts'), false)
     const client = read('server/database/client.ts')
-    assert.equal(client.includes('../../packages/data/src/client.ts'), true)
+    assert.equal(client.includes('@reelbam/data/client'), true)
     assert.equal(client.includes('drizzle-orm/d1'), false)
     const billingTypes = read('server/types/billing.ts')
-    assert.equal(billingTypes.includes('../../packages/data/src/schema/billing-values.ts'), true)
+    assert.equal(billingTypes.includes('@reelbam/data/schema'), true)
     assert.equal(billingTypes.includes('CHECKOUT_CREDIT_PACK_CONTRACTS'), true)
     for (const path of [
       'packages/data/src/client.ts',
@@ -276,4 +277,47 @@ describe('P2.3 integrity migration', () => {
     delete normalized.video_attempts.columns.settlement_evidence_id
     assert.deepEqual(normalized, previous.tables)
   })
+})
+
+it('fresh and populated pre-availability databases match the current journal, snapshots and preserved business records', async () => {
+  const { openLedgerDatabase, insertUser, insertGrant, insertGrantTransaction, insertQueuedGeneration } = await import('./ledger-harness.ts')
+  const files = migrationFiles()
+  let previousId = '00000000-0000-0000-0000-000000000000'
+  for (const file of files) {
+    const metadata = JSON.parse(read(`drizzle/meta/${file.slice(0, 4)}_snapshot.json`))
+    assert.equal(metadata.prevId, previousId)
+    previousId = metadata.id
+  }
+  const latest = JSON.parse(read(`drizzle/meta/${files.at(-1)!.slice(0, 4)}_snapshot.json`))
+  const previous = files.slice(0, files.indexOf('0007_output_availability.sql'))
+  assert.throws(() => checkAppliedMigrations(previous), /Missing D1 migrations/)
+  assert.throws(() => checkAppliedMigrations([...files, 'foreign.sql']), /differs/)
+  checkAppliedMigrations(files)
+  for (const upgrade of [false, true]) {
+    const h = openLedgerDatabase(':memory:', false)
+    try {
+      const apply = (files: string[]) => { for (const f of files) h.sqlite.exec(read(`drizzle/${f}`)) }
+      if (upgrade) {
+        apply(previous)
+        const now = new Date()
+        await insertUser(h.database, 'existing', now)
+        await insertGrant(h.database, { id: 'grant', userId: 'existing', sourceType: 'promotion', sourceId: 'old', granted: 11, remaining: 11, now })
+        await insertGrantTransaction(h.database, { id: 'tx', userId: 'existing', grantId: 'grant', quantity: 11, sourceType: 'promotion', sourceId: 'old', idempotencyKey: 'old', now })
+        await insertQueuedGeneration(h.database, { id: 'gen_old', userId: 'existing', credits: 1, now })
+        h.sqlite.prepare(`insert into video_assets (id,user_id,kind,object_key,content_type,byte_size,content_hash,hash_algorithm,status,created_at)
+          values ('old','existing','output_video','private/old','video/mp4',10,?,'sha256','available',1)`).run('0'.repeat(64))
+        const records = () => ['users','video_generations','entitlement_grants','entitlement_transactions'].map(table => h.sqlite.prepare(`select * from ${table}`).all())
+        const saved = records(), asset = h.sqlite.prepare('select * from video_assets').get()!
+        apply(files.slice(previous.length))
+        assert.deepEqual(records(), saved)
+        assert.deepEqual({ ...h.sqlite.prepare('select * from video_assets').get() }, { ...asset, output_unavailable: 0 })
+      } else apply(files)
+      assert.deepEqual(h.sqlite.prepare('pragma foreign_key_check').all(), [])
+      for (const [name, table] of Object.entries(latest.tables) as [string, { columns: Record<string, unknown> }][]) {
+        assert.deepEqual(h.sqlite.prepare(`pragma table_info("${name}")`).all().map(col => col.name).sort(), Object.keys(table.columns).sort(), name)
+      }
+      const col = h.sqlite.prepare("select * from pragma_table_info('video_assets') where name='output_unavailable'").get()!
+      assert.equal(String(col.type).toLowerCase(), 'integer'); assert.equal(col.notnull, 1); assert.match(String(col.dflt_value), /^(false|0)$/i)
+    } finally { h.close() }
+  }
 })

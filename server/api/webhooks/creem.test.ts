@@ -19,16 +19,16 @@ import {
 } from '../../utils/zBilling/application/handle-webhook.ts'
 import { evaluateCheckoutCompletedAgainstOrder } from '../../utils/zBilling/domain/order.ts'
 
-type ApplyCheckoutCompleted = typeof import('./creem.post.ts').applyCheckoutCompleted
-type ApplyRefundCreated = typeof import('./creem.post.ts').applyRefundCreated
-type ApplyDisputeCreated = typeof import('./creem.post.ts').applyDisputeCreated
-type BuildExpected = typeof import('./creem.post.ts').buildExpectedOrderCreditFulfillment
-type BuildGrantId = typeof import('./creem.post.ts').buildOrderCreditGrantId
-type BuildTxIds = typeof import('./creem.post.ts').buildOrderCreditGrantTransactionIds
-type EnsureFulfillment = typeof import('./creem.post.ts').ensureOrderCreditFulfillment
-type ToSqliteTimestamp = typeof import('./creem.post.ts').toSqliteTimestamp
+type ApplyCheckoutCompleted = typeof import('../../services/billing/webhook.ts').applyCheckoutCompleted
+type ApplyRefundCreated = typeof import('../../services/billing/webhook.ts').applyRefundCreated
+type ApplyDisputeCreated = typeof import('../../services/billing/webhook.ts').applyDisputeCreated
+type BuildExpected = typeof import('../../services/billing/webhook.ts').buildExpectedOrderCreditFulfillment
+type BuildGrantId = typeof import('../../services/billing/webhook.ts').buildOrderCreditGrantId
+type BuildTxIds = typeof import('../../services/billing/webhook.ts').buildOrderCreditGrantTransactionIds
+type EnsureFulfillment = typeof import('../../services/billing/webhook.ts').ensureOrderCreditFulfillment
+type ToSqliteTimestamp = typeof import('../../services/billing/webhook.ts').toSqliteTimestamp
 type ExpectedOrderCreditFulfillment
-  = import('./creem.post.ts').ExpectedOrderCreditFulfillment
+  = import('../../services/billing/webhook.ts').ExpectedOrderCreditFulfillment
 
 type TestGlobals = {
   defineEventHandler: (handler: unknown) => unknown
@@ -800,7 +800,7 @@ function expectedFor(
 
 before(async () => {
   installH3Shims()
-  const mod = await import('./creem.post.ts')
+  const mod = await import('../../services/billing/webhook.ts')
   applyCheckoutCompleted = mod.applyCheckoutCompleted
   applyRefundCreated = mod.applyRefundCreated
   applyDisputeCreated = mod.applyDisputeCreated

@@ -5,7 +5,7 @@
 ## 准备 Preview
 
 1. 记录本次照片用于向 fal 发送并生成视频的授权，以及预算负责人的明确确认，例如「允许 Cinematic Portrait 使用该照片在 Preview 生成一次 5 秒视频，本次供应商预算上限 USD 0.21」。执行当天复核模型报价。若报价变化，先更新 Standard 成本规则、版本、测试预期及已确认的预算，再开启测试。
-2. 核对 Preview Web 与 Video Worker 绑定同一个 `reelbam-preview` D1、私有 `reelbam-video-preview` R2 和 Preview Queue，Video Worker 消费主队列和 DLQ，并启用每分钟 Cron。确认 D1 已应用到 `0006`，Web 构建与运行时均启用测试 Clerk。`VIDEO_INPUT_ORIGIN` 必须是 fal 可通过 HTTPS 访问的 Preview Web，签名图片路由需能在无 Clerk Cookie 时验证 Worker 签名。[Preview Web 配置](../wrangler.preview.jsonc) · [Video Worker Preview 配置](../workers/video-worker/wrangler.jsonc)
+2. 核对 Preview Web 与 Video Worker 绑定同一个 `reelbam-preview` D1、私有 `reelbam-video-preview` R2 和 Preview Queue，Video Worker 消费主队列和 DLQ，并启用每分钟 Cron。在获准读取的目标上运行 `pnpm db:preflight preview`，确认 Web/Video 共用的 D1 已按顺序应用当前 Drizzle journal 的全部迁移（本基线至 `0007_output_availability.sql`）。预检失败时单独确认迁移授权，再修复并重查。确认 Web 构建与运行时均启用测试 Clerk。`VIDEO_INPUT_ORIGIN` 必须是 fal 可通过 HTTPS 访问的 Preview Web，签名图片路由需能在无 Clerk Cookie 时验证 Worker 签名。[Preview Web 配置](../wrangler.preview.jsonc) · [Video Worker Preview 配置](../workers/video-worker/wrangler.jsonc)
 3. 核对 **Preview Video Worker** 的 `FAL_KEY` 和 `VIDEO_INPUT_SIGNING_KEY`（签名密钥至少 32 字符）。以 `/api/me` 的 `data.id` 将这一个 ReelBam 用户加入两端的 `GENERATION_TEST_USER_IDS`。使用已授权且未消费本次测试额度的账户，按既有指南在 **Preview D1** 应用测试账本 Seed，核实有 13 个可用 `video-test:` Credits。Seed 沿用 `video-test:night-walk-v01:` 来源标识，两次应用同一 Seed 仍只发一次，已花费或过期的 grant 不会补充余额。[凭证和账本操作](VIDEO_ENGINE_V01.md#单次真实-smoke-test) · [幂等 Seed](../database/grant-video-test-credits.sql.example)
 4. Web 的 `GENERATION_MAX_CONCURRENT_TASKS=1`，`GENERATION_DAILY_BUDGET_MICROS=210000`，两端的 `GENERATION_MAX_TASK_COST_MICROS=210000`。检查现有在途和待复核任务占用的预算。确认两端 `GENERATION_TEST_ONLY=true`、fal 已启用、Pro 禁用、Web 支付关闭。资源和预算就绪后才在这两个 Preview Worker 启用 `ENABLE_REAL_VIDEO_GENERATION=true`。同账户请求 `GET /api/video/access?template=cinematic-portrait` 应返回 `{"enabled":true}`，访客应得到 `{"enabled":false}`。
 5. 在隔离的验收记录中复制一份 [真实 Smoke JSON](reviews/evidence/STEP6_CINEMATIC_PORTRAIT/real-smoke.json)。只记 Task ID、Request ID、时间、金额和媒体元数据。照片、Cookie、私钥、临时 URL、HAR 和包含私有 Prompt 的完整请求体留在各自受控环境内。
@@ -13,7 +13,7 @@
 ## 创建一次并跟踪原任务
 
 1. 打开 `/templates/cinematic-portrait`，选择一张人脸清晰且光照正常的授权照片。支持静态 JPEG、PNG、WebP，最多 10 MiB，两边各 300–8192 像素，最多 2400 万像素，宽高比 0.4–2.5。页面先显示 **YOUR INPUT IMAGE**。静态参考图只用于模板展示。
-2. 打开浏览器 Network 并保留本次请求记录。**只点击一次 `Generate test video · 13 Credits`**。页面先上传原始图片字节并获得 `assetId`，再向 `POST /api/video/generations` 提交 `templateSlug` 和 `imageAssetId`。从这条请求中单独记录 `Idempotency-Key`。创建成功返回 `202` 和 `id`，页面 URL 的 `creation` 参数保存同一个 Task ID。
+2. 打开浏览器 Network 并保留本次请求记录。点击 **Upload image** 上传原图，确认页面显示 Uploaded。检查测试按钮所示 Credits，**只点击一次 `Test generation · 13 Credits`**。生成 POST 正文为 `templateSlug` 和 `imageAssetId`，请求头保存原 `Idempotency-Key` 与从 `access.quoteTag` 原样取得的 `If-Match`。若收到 412 或 428，页面刷新报价并保留原键及图片，只有重新确认价格后才可再次点击。创建成功返回 `202` 和 `id`，页面 URL 的 `creation` 参数保存同一个 Task ID。
 3. 页面会轮询 `GET /api/video/generations/{id}`，也可离开后登录 `/my-creations` 查询这一条记录。记录观察到的 Queued、Generating 和 Completed。轮询可能跳过短暂状态。`failed` 时记录错误码及账本结果。`needs_review` 或 `submission_unknown` 时保留原记录，检查同一次 attempt 的受理证据。
 4. **超时后只读恢复。** 已有 Task ID 就刷新带 `?creation=...` 的原页面。创建响应丢失时，在同标签页刷新，页面会用保存的键查询。也可以在已登录的同源页面执行下面的 GET。若仍返回 `{"id":null}`，先核对该账户在 My Creations 的记录、原请求键和 Preview D1，再处理原请求。停止本次提交操作，避免误用新键启动第二次推理。已存有 fal Request ID 时，Worker 会继续查询同一上游任务。
 
@@ -73,3 +73,5 @@ SELECT operation_type, intended_quantity FROM video_credit_operations
   ```
 
 记录 `executionStatus` 为 `completed`、`failed` 或 `needs_review`，将已验证的播放和下载标记为 `true`。只有真实输入、一次受理、一次消费、R2 与 Output Asset、任务终态、私有播放和下载均有证据时才填写 `engineeringPassed: true`。核实后的请求级费用可后补。验收结束后关闭两端的 `ENABLE_REAL_VIDEO_GENERATION`。尚在恢复的任务需要保留原 Request ID、查询凭证及绑定。首页展示、公开示例与商业上线另行验收。
+
+已接受任务的内部检查、恢复及对账使用 `pnpm video:review`。操作示例、确认值和各类证据要求见[人工复核运维](VIDEO_ENGINE_V01.md#人工复核运维)。

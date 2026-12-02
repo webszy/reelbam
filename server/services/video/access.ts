@@ -1,0 +1,30 @@
+import { authorizedTester, generationBudget, type TestGenerationSettings } from '@reelbam/video-core/test-access'
+import { getPrivateTemplateConfig } from '../../templates/private.ts'
+import { getTemplateBySlug } from '../../../shared/templates.ts'
+import { generationCatalog } from '@reelbam/video-core/catalog'
+import type { VideoObjectBinding } from '@reelbam/data/video/output'
+import type { VideoQueueSender } from '@reelbam/data/video/protocol'
+
+export interface WebVideoEnv extends TestGenerationSettings {
+  APP_ENVIRONMENT?: string
+  VIDEO_BUCKET?: VideoObjectBinding
+  VIDEO_QUEUE?: VideoQueueSender
+  VIDEO_ENGINE?: { fetch(input: Request | string, init?: RequestInit): Promise<Response> }
+}
+
+export async function testAvailable(env: WebVideoEnv, userId: string, slug: string) {
+  const model = getPrivateTemplateConfig(slug)?.providerModelId
+  const template = getTemplateBySlug(slug)
+  if (!model || !template || !['published', 'preview'].includes(template.status)
+    || !authorizedTester(env, userId) || !env.VIDEO_BUCKET || !env.VIDEO_QUEUE || !env.VIDEO_ENGINE
+    || Object.values(generationBudget(env)).some(n => !n)) return false
+  const { models } = generationCatalog(env)
+  const route = models.providerModel(model)
+  if (!route?.enabled || models.getModel(route.modelId)?.enabled === false) return false
+  try {
+    const result = await env.VIDEO_ENGINE.fetch(`https://video.internal/ready/${encodeURIComponent(model)}`,
+      { headers: { 'x-reelbam-user': userId } })
+    return result.status === 204
+  }
+  catch { return false }
+}

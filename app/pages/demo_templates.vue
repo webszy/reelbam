@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SingleImageGenerator from '~/components/generator/single-image/SingleImageGenerator.vue'
+import type { SelectedInputImage } from '~/components/generator/single-image/types'
 import { getDemoFilm } from '~/utils/exhibition-films'
 import { imageGeneratorInput } from '~~/shared/template-view'
 
@@ -7,6 +9,7 @@ definePageMeta({ key: route => route.fullPath.replace(/#.*$/, '') })
 const film = getDemoFilm(useRoute().query.template)
 if (!film) throw createError({ statusCode: 404, statusMessage: 'Demo not found', fatal: true })
 
+const selected = shallowRef<SelectedInputImage | null>(null)
 const generator = imageGeneratorInput({
   ...film,
   slug: film.id,
@@ -21,13 +24,17 @@ useSeoMeta({
 </script>
 
 <template>
-  <TemplateLanding :title="film.title" :generator="generator">
-    <template #artwork>
-      <figure class="concept-art">
-        <div class="concept-print"><HomeFilmPlaceholder :film="film" /></div>
-        <figcaption>Concept artwork · {{ film.status }}</figcaption>
-      </figure>
-    </template>
+  <TemplateLanding :title="film.title">
+    <SingleImageGenerator
+      :template="generator" :selected-image="selected" :upload-state="selected ? 'selected' : null" purchases-closed
+      @image-selected="selected = $event.image" @image-removed="selected = null">
+      <template #artwork>
+        <figure class="concept-art">
+          <div class="concept-print"><HomeFilmPlaceholder :film="film" /></div>
+          <figcaption>Concept artwork · {{ film.status }}</figcaption>
+        </figure>
+      </template>
+    </SingleImageGenerator>
   </TemplateLanding>
 </template>
 

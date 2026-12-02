@@ -704,7 +704,7 @@ describe('initiateCheckout', () => {
       rawBody, webhookSecret: 'test-signing-key', signatureHeader: await computeCreemWebhookSignature(rawBody, 'test-signing-key'),
     })
     assert.ok(verified.ok && verified.event.kind === 'checkout.completed')
-    const { applyCheckoutCompleted } = await import('../../../api/webhooks/creem.post.ts')
+    const { applyCheckoutCompleted } = await import('../../../services/billing/webhook.ts')
     for (const providerEventId of ['delivery-1', 'delivery-2']) {
       assert.deepEqual(await applyCheckoutCompleted(database, { ...verified.event, providerEventId }), { ok: true })
     }

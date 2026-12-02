@@ -41,7 +41,7 @@ export {
   type EntitlementType,
   type ExpirationPolicy,
   type GrantCadence,
-} from '../../packages/data/src/schema/billing-values.ts'
+} from '@reelbam/data/schema'
 
 export const billingPriceCodes = KNOWN_CREDIT_PACK_CODES
 export type BillingPriceCode = (typeof billingPriceCodes)[number]

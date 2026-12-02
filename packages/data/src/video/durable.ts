@@ -7,7 +7,7 @@ import { videoAssets, videoAttempts, videoGenerations, videoOutbox, videoProvide
 import { commitVideoBatch, type VideoBatchResult } from './batch.ts'
 import { messagePayload, submitKey, VIDEO_STEP_ID, videoMessage, type VideoOutboxEventType } from './protocol.ts'
 import { readGeneration, readOutbox, secondsOf } from './rows.ts'
-import { transitionGeneration, type GenerationEvent } from '../../../video-core/src/state-machine.ts'
+import { transitionGeneration, type GenerationEvent } from '@reelbam/video-core/state-machine'
 import { availableImage, bookingAllowed, type GenerationBooking } from './admission.ts'
 
 export interface Lease {
@@ -46,33 +46,6 @@ export async function claimOutbox(
   if (result === 'conflict') return false
   const saved = await readOutbox(database, outboxId)
   return saved?.leaseToken === lease.token && saved.deliveryStatus === 'leased'
-}
-
-export async function markOutboxDelivered(
-  database: Database,
-  input: { readonly outboxId: string, readonly generationId: string, readonly eventType: VideoOutboxEventType, readonly lease: Lease, readonly now: Date },
-): Promise<VideoBatchResult> {
-  const seconds = secondsOf(input.now)
-  return commitVideoBatch(database, [
-    database.update(videoOutbox).set({
-      deliveryStatus: 'delivered',
-      deliveredAt: input.now,
-      leaseOwner: null,
-      leaseToken: null,
-      leaseUntil: null,
-      updatedAt: input.now,
-      deliveryAttemptCount: sql`case
-        when ${videoOutbox.generationId} = ${input.generationId}
-         and ${videoOutbox.deliveryStatus} = 'leased'
-         and ${videoOutbox.eventType} = ${input.eventType}
-         and ${videoOutbox.leaseOwner} = ${input.lease.owner}
-         and ${videoOutbox.leaseToken} = ${input.lease.token}
-         and ${videoOutbox.leaseUntil} > ${seconds}
-        then ${videoOutbox.deliveryAttemptCount}
-        else -1
-      end`,
-    }).where(eq(videoOutbox.id, input.outboxId)),
-  ])
 }
 
 export async function releaseOutbox(
@@ -214,6 +187,7 @@ export async function claimAttempt(
   attemptId: string,
   lease: Lease,
   now: Date,
+  reviewVersion?: number,
 ): Promise<boolean> {
   const seconds = secondsOf(now)
   const result = await commitVideoBatch(database, [
@@ -226,7 +200,8 @@ export async function claimAttempt(
         when (${videoAttempts.leaseUntil} is null or ${videoAttempts.leaseUntil} <= ${seconds} or ${videoAttempts.leaseToken} = ${lease.token})
          and ${latestAttemptFence()}
          and exists (select 1 from video_generations g where g.id = ${videoAttempts.generationId}
-           and g.status in ('queued', 'submitting', 'submission_unknown', 'processing', 'storing'))
+           and ${reviewVersion === undefined ? sql`g.status in ('queued', 'submitting', 'submission_unknown', 'processing', 'storing')`
+             : sql`g.status = 'needs_review' and g.status_version = ${reviewVersion}`})
         then ${videoAttempts.attemptNumber}
         else -1
       end`,
@@ -280,13 +255,6 @@ export async function openAttempt(
       end`,
     }).where(eq(videoGenerations.id, input.generationId)),
   ])
-}
-
-export async function markDispatchStarted(
-  database: Database,
-  input: { readonly attemptId: string, readonly lease: Lease, readonly submissionKey: string, readonly now: Date },
-): Promise<VideoBatchResult> {
-  return commitVideoBatch(database, [dispatchStartedStatement(database, input)])
 }
 
 export function dispatchStartedStatement(
@@ -372,13 +340,6 @@ export function acceptedAttemptStatement(
 }
 
 
-export async function saveUnknownAttempt(
-  database: Database,
-  input: { readonly attemptId: string, readonly lease: Lease, readonly metadata: JsonObject, readonly now: Date },
-): Promise<VideoBatchResult> {
-  return commitVideoBatch(database, [unknownAttemptStatement(database, input)])
-}
-
 export function unknownAttemptStatement(
   database: Database,
   input: { readonly attemptId: string, readonly lease: Lease, readonly metadata: JsonObject, readonly now: Date },
@@ -411,12 +372,14 @@ export interface GenerationAdvance {
   readonly attemptId?: string
   readonly lease?: Lease
   readonly errorCode?: string
+  readonly recoveryDeadline?: Date
 }
 
 /** Only operational parking may run without an attempt lease; it never refunds. */
 export function generationAdvanceStatement(database: Database, input: GenerationAdvance) {
   const toStatus = transitionGeneration(input.fromStatus, input.event)
   if (toStatus === 'failed' || toStatus === 'succeeded') throw new Error('USE_VIDEO_SETTLEMENT')
+  if (input.recoveryDeadline && !(input.fromStatus === 'needs_review' && input.event === 'recovered_accepted')) throw new Error('INVALID_RECOVERY_WINDOW')
   if (toStatus !== 'needs_review' && (!input.attemptId || !input.lease)) throw new Error('VIDEO_ATTEMPT_FENCE_REQUIRED')
   const held = input.attemptId && input.lease
     ? generationAttemptFence(input.attemptId, input.lease, input.now)
@@ -441,6 +404,7 @@ export function generationAdvanceStatement(database: Database, input: Generation
     errorCode: toStatus === 'needs_review' ? input.errorCode ?? 'needs_review' : null,
     errorAt: toStatus === 'needs_review' ? input.now : null,
     terminalAt: null,
+    ...(input.recoveryDeadline ? { deadlineAt: input.recoveryDeadline } : {}),
     updatedAt: input.now,
     statusVersion: sql`case
       when ${videoGenerations.userId} = ${input.userId}
@@ -625,32 +589,6 @@ export async function releaseAttemptLease(
   ])
 }
 
-export async function closeAttemptRejected(
-  database: Database,
-  input: { readonly attemptId: string, readonly lease: Lease, readonly now: Date },
-): Promise<VideoBatchResult> {
-  const seconds = secondsOf(input.now)
-  return commitVideoBatch(database, [
-    database.update(videoAttempts).set({
-      acceptanceStatus: 'rejected',
-      providerRequestId: null,
-      leaseOwner: null,
-      leaseToken: null,
-      leaseUntil: null,
-      resolvedAt: input.now,
-      updatedAt: input.now,
-      attemptNumber: sql`case
-        when ${attemptFence(input.lease, seconds)}
-         and ${videoAttempts.providerRequestId} is null
-         and ${videoAttempts.acceptanceStatus} in ('not_submitted', 'unknown')
-         and ${videoAttempts.settlementEvent} is null
-        then ${videoAttempts.attemptNumber}
-        else -1
-      end`,
-    }).where(eq(videoAttempts.id, input.attemptId)),
-  ])
-}
-
 export function settlementEvidenceUpdate(
   database: Database,
   input: {
@@ -710,13 +648,6 @@ export function providerCostInsert(
   })
 }
 
-export async function rememberOutputObject(
-  database: Database,
-  input: { readonly attemptId: string, readonly lease: Lease, readonly objectKey: string, readonly contentHash: string, readonly now: Date },
-): Promise<VideoBatchResult> {
-  return commitVideoBatch(database, [outputObjectStatement(database, input)])
-}
-
 export function outputObjectStatement(
   database: Database,
   input: { readonly attemptId: string, readonly lease: Lease, readonly objectKey: string, readonly contentHash: string, readonly now: Date },
@@ -733,24 +664,6 @@ export function outputObjectStatement(
   }).where(eq(videoAttempts.id, input.attemptId))
 }
 
-
-export async function bumpPollCount(
-  database: Database,
-  input: { readonly attemptId: string, readonly lease: Lease, readonly pollCount: number, readonly now: Date },
-): Promise<VideoBatchResult> {
-  const seconds = secondsOf(input.now)
-  return commitVideoBatch(database, [
-    database.update(videoAttempts).set({
-      updatedAt: input.now,
-      recoveryMetadata: sql`json_set(coalesce(${videoAttempts.recoveryMetadata}, '{}'), '$.pollCount', ${input.pollCount})`,
-      attemptNumber: sql`case
-        when ${attemptFence(input.lease, seconds)}
-        then ${videoAttempts.attemptNumber}
-        else -1
-      end`,
-    }).where(eq(videoAttempts.id, input.attemptId)),
-  ])
-}
 
 export async function insertOutputAndSucceed(
   database: Database,

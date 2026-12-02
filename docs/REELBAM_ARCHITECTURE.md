@@ -1,3 +1,77 @@
+# ReelBam 当前架构
+
+2026-12-02 · ReelBam Video Generation Baseline v0.1。Nuxt 在 Web Worker 中提供页面和短 HTTP 请求。Video Worker 使用独立队列执行单步生成。一个模板有一个稳定页面、一个搜索意图和一个确定的 ProviderModel。[当前进度](REELBAM_PROGRESS.md) · [接口合同](API_REFERENCE.md) · [验收记录](reviews/STEP7_5_ARCHITECTURE_CLEANUP.md)
+
+## 从一张图片到一项作品
+
+```text
+浏览器 → Nuxt / Clerk → 报价、所有权验证、模板解析
+                     → D1 同批次写入任务、冻结价格、Credits 消费、Outbox
+Outbox → Queue → Video Worker → 持久化提交意图 → 供应商 → 原 Request ID
+             ↑ Cron / DLQ                   ↓ 轮询、结果和实际成本证据
+             └───────── D1 租约和状态机 ← 私有 R2 条件写入、SHA-256、MP4 校验
+浏览器 ← 同源私有媒体 / Range ← Web Worker ← D1 所有者、Output Asset、R2
+```
+
+### 目录和依赖
+
+| 目录 | 职责与允许的依赖 |
+| --- | --- |
+| `app/` | 文件系统页面、布局、组件、composables、登录草稿、分析。使用 `shared` 和同源 API。 |
+| `shared/` | 公开模板目录与视图、零售商品、作品 DTO、筛选、SEO。公开零售价只依赖公共 `RetailPrice` 类型。 |
+| `server/` | HTTP 边界、Clerk、所有权、支付入口和验签。`services/video` 负责测试资格、报价到任务的应用流程。`services/billing` 负责账单读取和订单权益结算。私有模板放在 `server/templates`。 |
+| `packages/video-contracts` | 根导出定义通用输入、能力和公开模型等类型。`/internal` 定义执行合同、快照、私有成本与内部状态。 |
+| `packages/video-core` | Provider 和模型注册、路由、输入/输出 Mapper、定价估算、状态规则。依赖合同及 `shared/video-retail.ts` 的公开销售规则。 |
+| `packages/template-core` | 注册表、校验、编译和解析模板。依赖合同和 Video Core 的导出。服务端提供私有定义与所有者上下文。 |
+| `packages/data` | 唯一 Drizzle Schema、D1 账本、预算、资产、租约、Outbox、执行持久化与人工恢复。依赖合同、Video Core、Drizzle 和公开作品 DTO。`video/engine.ts` 保留需要同一租约和原子 D1 检查点的状态推进。 |
+| `workers/video-worker` | Queue/DLQ/Cron 和运行时绑定。组装 Adapter、时钟、R2 与 D1，在授权账户和成本约束下执行远端 I/O。Web 与 Worker 共享已声明的包合同。 |
+| `database/`、`drizzle/` | 前者保存商品种子与手工操作示例，后者保存按序 SQL、snapshot 和 journal。 |
+| `scripts/`、`tests/`、`docs/` | 本地启动、部署预检、运维命令，离线 fixture、浏览器验收和说明。各包与 Worker 的专项测试就近维护。 |
+
+四个私有 workspace 包使用 `workspace:*` 和 `exports`，Nuxt 和 Worker 在根项目解析。`video-core` 的 Provider 合同仅以 TypeScript 类型引用 Mapper 的 `ProviderAssets`，运行时 Mapper 单向使用 `ProviderError`。详见[工作区](../pnpm-workspace.yaml)和[包入口](../packages)。
+
+## 页面与索引
+
+| 路径 | 用途及访问 | 索引策略 | 产品入口 |
+| --- | --- | --- | --- |
+| `/` | 公开品牌首页。16 个展位，精选示例进模板详情，15 个概念进对应的 Coming soon 书签 | canonical `/`，可索引 | 是 |
+| `/templates` | 公开示例目录和筛选，展示具有公开预览视频的 Preview 或已发布模板 | canonical `/templates`，可索引 | 是 |
+| `/templates/{slug}` | 公开模板详情。当前 `night-walk`、`cinematic-portrait` 均为 Preview。生成受后端测试资格和预算限制，不存在或未公开的 slug 为 404 | 独立 canonical，Preview `noindex, nofollow` | 是，两个模板待发布 |
+| `/pricing` | 公开价格和充值入口，登录后可查询自己的购买结果 | canonical `/pricing`，带 `order` 为 `noindex, nofollow` | 是 |
+| `/login` | 公开登录或注册，Clerk 配置就绪后可完成会话与安全回跳 | `noindex, nofollow` | 是 |
+| `/my-creations` | 访客看到登录提示。本人的列表、筛选、详情、播放和下载需登录。`?creation=` 选定作品 | `noindex, nofollow` | 是 |
+| `/terms`、`/privacy`、`/refund-policy` | 公开法律页面，正文为待发布占位 | `noindex` | 是，待提供条款 |
+| `/demo_templates?template={概念ID}` | 首页可达的概念展示和本地试选图。无参数保留默认概念书签，未知 ID 为 404 | `noindex` | 首页辅助入口 |
+| `/preview/single-image-generator` | 本地开发与显式 Preview 构建中的 UI 模拟器。生产路由图排除该页，Preview 另检查运行时开关 | HTTP 与 meta 均 `noindex, nofollow, noarchive`，正式导航无链接 | 否 |
+
+仓库当前没有 sitemap 生成入口。Night Walk 的精选示例与允许索引/开放生成分别配置。Cinematic Portrait 有详情页，目前没有经批准的公开示例片。法律、认证和概念页面保持既有定位。
+
+## Vue、会话和状态所有权
+
+| 状态 | 负责模块 | 依据与生命周期 |
+| --- | --- | --- |
+| 用户与 Credits | `auth/ClerkActions.client`、`useVideoCredits` | Clerk 会话写入 `video-session-user`。`/api/me` 读取 Ledger 可花余额，按账户共享请求与快照。测试额度以 `/api/video/access` 为准。 |
+| 当前模板 | `pages/templates/[slug]`、`shared/template-view` | URL slug 选择公开视图。同一路由按模板 ID 重建交互，`template/Landing` 提供面包屑、布局和说明。 |
+| 选中图、上传进度和 assetId | `ImageUploader`、`useVideoPhoto` | Uploader 管理选图校验、短期预览资源和事件。真实页面由 composable 持有选中图和所有者素材 ID。登录前图片通过限时 IndexedDB 草稿恢复。 |
+| 报价及待确认请求 | `creation/TemplateGenerator`、`useTemplateVideo` | `access` 来自服务端。提交前保存 owner/slug 对应的原键及 assetId。超时先查原请求，价格变化等待用户再次点击。 |
+| 当前任务与轮询 | URL `?creation=`、`useCreationTask` | 服务端作品 DTO 为准。同一账户和任务共享请求、计时器和订阅，最后一个订阅离开即释放。后台页暂停，网络恢复后复查。 |
+| 展示与播放 | `generator/single-image/*`、`useVideoPreview`、`creation/Entry` | Header、预览、上传、价格、状态、结果和说明沿用既有组件。首页与目录共享示例播放生命周期。私有作品页通过同源 URL 播放和下载。 |
+| 作品列表 | `pages/my-creations` | 按账户、筛选和游标读取，取消旧请求。列表只挂载当前播放项，卡片和详情复用 `Entry`。 |
+| 登录回跳及分析 | `useLoginModal`、`video-draft`、`creation-analytics` | 校验站内目的地，按会话恢复草稿。分析仅发送允许字段，去除签名 URL、查询与身份信息。 |
+
+## 模型、素材与部署
+
+每个执行路由声明 Adapter 版本、映射器版本、能力和独立成本规则。模板解析器冻结模型、固定参数和模板价格。成本用整数 micro USD，零售用 Credits 和最小货币单位。账本按 grant 的有效性、可花数量和幂等操作核对。重投同一 Outbox 或 Queue 消息会重新检查任务版本、当前 attempt 和租约。人工处理保存证据、原因、原 Request ID 及账单来源。[引擎与人工操作](VIDEO_ENGINE_V01.md) · [新增模板和模型](VIDEO_TEMPLATE_GUIDE.md)
+
+私有图片保留所有者、内容摘要、尺寸和到期时间。Video Worker 仅在匹配任务状态下提供有期限的签名读取。输出下载校验可信 URL、MP4、长度和 SHA-256，通过 R2 条件创建和 D1 登记完成任务。媒体短暂不可读只影响该作品，已记录失效的作品在后续读取时复核。[HTTP 与媒体合同](API_REFERENCE.md)
+
+本地使用 Wrangler 的持久化模拟状态。Preview 使用独立 D1、R2、服务绑定、队列和 DLQ，Cron 每分钟修复到期工作。生产配置保留占位，部署脚本要求正式环境参数并只读核对两个 Worker 的 D1、journal 和可用性列。远端迁移是独立运维操作。客户端模拟器由 `build:preview` 和 `NUXT_PUBLIC_GENERATOR_PREVIEW` 两道开关控制。[快速启动与部署](../README.md) · [单次真实验收](CINEMATIC_PORTRAIT_SMOKE.md)
+
+## 历史源码审计原文
+
+<details>
+<summary>Phase 1 源项目比较及拟建方案。下列版本、计划和行号均为当时记录。</summary>
+
 # Reelbam 总体架构与本地源码审计
 
 审计日期：2026-10-31（Asia/Shanghai）。阶段：Phase 1，仅文档。本文中的“现状”来自本地源码静态检查；“建议”“拟建”均未实现，也未经过构建、数据库或 Worker 运行验证。
@@ -297,3 +371,5 @@ HTTP 429/网络/5xx 的退避、任务 deadline、单步 submit 次数、poll �
 | R2/前端/成本 | `shrimpreel/src/server/media.ts:15,37,68`；`src/components/Generator.tsx:47,92`；`src/server/admin.ts:80` |
 
 静态阅读能确认代码路径与显式约束，不能证明 Cloudflare 实际运行、第三方幂等保证、现有线上数据一致性或真实成本。构建/测试条件与后续验收任务见 [迁移计划](REELBAM_MIGRATION_PLAN.md) 和 [进度](REELBAM_PROGRESS.md)。本阶段到文档交付即停止。
+
+</details>

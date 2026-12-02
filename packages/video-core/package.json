@@ -3,6 +3,24 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@reelbam/video-contracts": "workspace:*" }
+  "exports": {
+    ".": "./src/index.ts",
+    "./test-access": "./src/test-access.ts",
+    "./catalog": "./src/catalog.ts",
+    "./fal-catalog": "./src/fal-catalog.ts",
+    "./value": "./src/value.ts",
+    "./pricing": "./src/pricing.ts",
+    "./router": "./src/router.ts",
+    "./validation": "./src/validation.ts",
+    "./model-registry": "./src/model-registry.ts",
+    "./providers/registry": "./src/providers/registry.ts",
+    "./provider": "./src/provider.ts",
+    "./input-image": "./src/input-image.ts",
+    "./mappers": "./src/mappers.ts",
+    "./development-catalog": "./src/development-catalog.ts",
+    "./state-machine": "./src/state-machine.ts"
+  },
+  "dependencies": {
+    "@reelbam/video-contracts": "workspace:*"
+  }
 }

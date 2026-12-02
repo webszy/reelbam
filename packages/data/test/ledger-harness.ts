@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
-import { fileURLToPath } from 'node:url'
 import { createDatabase } from '../src/client.ts'
 import type { Database } from '../src/client.ts'
 import {
@@ -27,18 +26,9 @@ import {
 import type { GenerationInput } from '@reelbam/video-contracts'
 import type { RouteSnapshot } from '@reelbam/video-contracts/internal'
 
-const MIGRATIONS = [
-  '0000_fast_magdalene.sql',
-  '0001_video_business.sql',
-  '0002_provider_cost_check.sql',
-  '0003_ledger_integrity.sql',
-  '0004_v1_pricing.sql',
-  '0005_video_generation_booking.sql',
-  '0006_input_asset_management.sql',
-  '0007_output_availability.sql',
-] as const
+import { migrationFiles, migrationsDir } from '../../../scripts/migrations.ts'
 
-const drizzleDir = fileURLToPath(new URL('../../../drizzle', import.meta.url))
+const MIGRATIONS = migrationFiles()
 
 export interface LedgerHandle {
   readonly path: string
@@ -54,7 +44,7 @@ export function openLedgerDatabase(path: string, migrate = true): LedgerHandle {
   if (migrate) {
     sqlite.exec('PRAGMA foreign_keys = OFF')
     for (const file of MIGRATIONS) {
-      const sqlText = readFileSync(join(drizzleDir, file), 'utf8')
+      const sqlText = readFileSync(join(migrationsDir, file), 'utf8')
       for (const statement of sqlText.split('--> statement-breakpoint')) {
         const trimmed = statement.trim()
         if (trimmed.length > 0) sqlite.exec(trimmed)

@@ -12,6 +12,7 @@ import { deleteOwnedImage, expireImages, imageType, MAX_IMAGE_BYTES, ownedInputI
 import { getCreation, listCreations, outputResponse, ownedOutput } from '../src/video/creations.ts'
 import { readAttempts, readGeneration, readInflightOutbox } from '../src/video/rows.ts'
 import { handleVideoMessage, type VideoEngineDeps } from '../src/video/engine.ts'
+import { applyReview, inspectReview } from '../src/video/review.ts'
 import { cleanupTerminalObjects } from '../src/video/cleanup.ts'
 import { OutputPersistenceError, outputMetadata, type StoredVideoObject } from '../src/video/output.ts'
 import { videoAssets, videoGenerations } from '../src/schema/video.ts'
@@ -182,11 +183,21 @@ test('progress pagination skips healthy completed videos and includes outputs ob
   available.delete(key)
   assert.equal((await getCreation(w.db, 'alpha', id, bucket))?.status, 'needs_review')
   assert.deepEqual((await progress()).items.map(item => [item.id, item.status]), [[id, 'needs_review'], [created.generationId, 'queued']])
-  assert.equal(heads, 1)
+  assert.equal(heads, 2) // Detail detects loss, then progress checks the flagged asset.
   available.add(key)
-  assert.equal((await getCreation(w.db, 'alpha', id, bucket))?.status, 'succeeded')
   assert.deepEqual((await progress()).items.map(item => item.id), [created.generationId])
-  assert.equal(heads, 2)
+  assert.equal(heads, 3)
+  assert.equal((await getCreation(w.db, 'alpha', id, bucket))?.status, 'succeeded')
+  assert.equal(heads, 4)
+  const interrupted = 'gen_done_9'
+  const page = await listCreations(w.db, 'alpha', undefined, { async head(k) {
+    if (k === `private/${interrupted}`) throw new Error('Temporary R2 failure')
+    return bucket.head(k)
+  } })
+  assert.equal(page.items.find(item => item.id === interrupted)?.videoUrl, null)
+  assert.ok(page.items.some(item => item.videoUrl && item.status === 'succeeded'))
+  assert.equal(w.handle.sqlite.prepare('select output_unavailable from video_assets where id=?').get(interrupted)?.output_unavailable, 0)
+  assert.deepEqual((await progress()).items.map(item => item.id), [created.generationId])
 })
 
 test('a ten-second private template books and submits its saved duration and parameters after a catalog update', async (t) => {
@@ -517,6 +528,23 @@ for (const scenario of ['result_expired', 'cdn_expired', 'refreshed_link', 'lost
     assert.equal(w.handle.sqlite.prepare("select count(*) n from video_assets where kind='output_video' and user_id='alpha'").get()?.n, success ? 1 : 0)
     assert.deepEqual(w.handle.sqlite.prepare('select cost_kind from video_provider_costs order by cost_kind').all().map(row => row.cost_kind),
       ['estimated', 'unknown'])
+    if (scenario === 'result_expired') {
+      const later = new Date(+now + 2 * 86400_000)
+      const report = await inspectReview(w.db, task.generationId, later)
+      assert.equal(report.concurrent, false)
+      assert.equal(report.budgetMicros, 210000)
+      const recovered = await applyReview(w.db, { taskId: task.generationId, version: report.version, requestId: 'job',
+        action: 'recover', actor: 'reviewer', reason: 'Provider restored the result', evidence: 'case-22' }, 1, later)
+      assert.equal(recovered.status, 'processing')
+      responses.push(ready(), result('restored.mp4'))
+      for (const event of ['poll_status', 'store_output'] as const) {
+        const work = await readInflightOutbox(w.db, task.generationId, event)
+        assert.ok(work)
+        await handleVideoMessage({ ...deps, clock: { nowMs: () => +later } }, work.payload, 'queue')
+      }
+      assert.equal((await readGeneration(w.db, task.generationId))?.status, 'succeeded')
+      assert.equal(w.payloads.length, 1)
+    }
     if (scenario === 'cdn_expired') {
       const attempt = attempts[0]!
       const prefix = `private/test/generations/${task.generationId}/attempts/${attempt.id}/`
@@ -638,4 +666,90 @@ test('private image signatures are limited to the asset, task and expiry; media 
   assert.equal(imageType(Buffer.from('<html/>')), null)
   await assert.rejects(saveImage(w.db, w.deps.store, 'alpha', photo, 'image/jpeg', now), /invalid_image/)
   await assert.rejects(readImageBody(new Blob([new Uint8Array(MAX_IMAGE_BYTES + 1)]).stream()), /image_too_large/)
+})
+
+for (const resolution of ['recover', 'recover-after-cleanup', 'recover-while-cleaning', 'resolve-output-lost'] as const) {
+  test(`operator ${resolution} uses the original completed job, fenced outbox and separate cost exposure`, async t => {
+    const base = 'https://queue.fal.run/fal-ai/kling-video/requests/job'
+    const w = await world(t, [Response.json({ request_id: 'job', status_url: `${base}/status`, response_url: base }),
+      Response.json({ request_id: 'job', status: 'COMPLETED' }), Response.json({ video: { url: 'https://v3b.fal.media/files/film.mp4' } })])
+    const cmd = w.command('alpha', 'parked-task', w.images[0]!, 420000)
+    const booked = await createGeneration(w.db, cmd, w); assert.ok(booked.ok)
+    const taskId = booked.generationId
+    const later = new Date(now.getTime() + 25 * 3600_000)
+    const faulty = { ...w.deps, limits: { pollDelaySeconds: 0, maxStorageAttempts: 1 },
+      store: { ...w.deps.store, async persistRemote() { throw new OutputPersistenceError('storage_unavailable') } } }
+    for (const event of ['start_submission', 'poll_status', 'store_output', 'store_output'] as const) {
+      const row = await readInflightOutbox(w.db, taskId, event); assert.ok(row)
+      await handleVideoMessage(faulty, row.payload, 'queue')
+    }
+    const report = await inspectReview(w.db, taskId, later)
+    assert.equal(report.status, 'needs_review'); assert.equal(report.concurrent, false); assert.equal(report.budgetMicros, 210000)
+    assert.deepEqual(report.actions, ['recover', 'resolve-output-lost'])
+    const action = resolution === 'resolve-output-lost' ? resolution : 'recover'
+    const review = { taskId, version: report.version, action, reason: 'Storage incident checked', actor: 'fixture-reviewer', evidence: 'case-101', requestId: 'job' } as const
+    await assert.rejects(applyReview(w.db, { ...review, requestId: 'wrong' }, 1, later), /request ID/)
+    assert.equal((await createGeneration(w.db, { ...cmd, idempotencyKey: 'no-budget', template: { ...cmd.template, budget: { ...cmd.template.budget, dailyMicros: 210000 } } }, w)).ok, false)
+    if (action === 'recover') {
+      const other = await createGeneration(w.db, { ...cmd, idempotencyKey: 'freed-slot' }, w); assert.ok(other.ok)
+      await assert.rejects(applyReview(w.db, review, 1, later), /concurrent limit/)
+      if (resolution === 'recover-after-cleanup' || resolution === 'recover-while-cleaning') {
+        await cleanupTerminalObjects({ ...w.deps, store: { ...w.deps.store, async list() {
+          if (resolution === 'recover-while-cleaning') await applyReview(w.db, review, 2, later)
+          return { objects: [] }
+        } } }, later)
+        const [saved] = await readAttempts(w.db, taskId)
+        assert.equal(Boolean(saved?.recoveryMetadata?.remoteOutput), resolution === 'recover-while-cleaning')
+      }
+      const resumed = await applyReview(w.db, review, 2, later); assert.equal(resumed.status, 'storing')
+      await applyReview(w.db, review, 2, later)
+      const row = await readInflightOutbox(w.db, taskId, 'store_output'); assert.ok(row)
+      const bytes = await import('../../../workers/video-worker/src/fixture.ts')
+      await handleVideoMessage({ ...w.deps, clock: { nowMs: () => later.getTime() }, store: { ...w.deps.store, async head() {
+        if (resolution !== 'recover-after-cleanup') return null
+        const attempt = resumed.attempts[0]!
+        return { byteSize: bytes.MOCK_FIXTURE_BYTES.length, contentHash: bytes.MOCK_FIXTURE_SHA256, contentType: 'video/mp4',
+          customMetadata: { schemaVersion: '1', generationTaskId: taskId, assetId: `asset_${taskId}_${attempt.id}`, providerId: 'fal', providerModelId: STANDARD_I2V } }
+      }, async persistRemote(ctx) {
+        assert.notEqual(resolution, 'recover-after-cleanup')
+        assert.equal(ctx.providerRequestId, 'job')
+        return { contentHash: bytes.MOCK_FIXTURE_SHA256, byteSize: bytes.MOCK_FIXTURE_BYTES.length, recovered: false, downloadDurationMs: 1, storageDurationMs: 2 }
+      } } }, row.payload, 'queue')
+      assert.equal((await inspectReview(w.db, taskId, later)).status, 'succeeded')
+    } else {
+      const resolved = await applyReview(w.db, review, 1, later)
+      assert.equal(resolved.status, 'failed'); assert.equal(resolved.budgetMicros, 210000)
+      assert.equal((await inspectReview(w.db, taskId, new Date(+later + 86400_000))).budgetMicros, 210000)
+      const replay = await applyReview(w.db, review, 1, later)
+      assert.equal(replay.credits.filter(c => c.operation === 'return').length, 1); assert.equal(await getAvailableCredits(w.db, 'alpha', later), 100)
+      const invoice = { ...review, version: replay.version, action: 'record-cost' as const, evidence: 'invoice-10', bill: { id: 'bill-10', micros: 240000 } }
+      const invoiceDate = new Date(+later + 86400_000)
+      const reconciled = await applyReview(w.db, invoice, 1, invoiceDate)
+      assert.equal(reconciled.budgetMicros, 240000); assert.equal(reconciled.concurrent, false)
+      assert.equal((await applyReview(w.db, invoice, 1, invoiceDate)).attempts[0]?.costs?.filter(c => c.costKind === 'actual').length, 1)
+      assert.deepEqual((await inspectReview(w.db, taskId, later)).actions, [])
+    }
+    assert.equal(w.payloads.length, 1)
+  })
+}
+
+test('uncertain dispatch requires positive absence evidence before a single ledger return', async t => {
+  const w = await world(t), booked = await createGeneration(w.db, w.command('alpha', 'uncertain-review', w.images[0]!), w)
+  assert.ok(booked.ok)
+  const taskId = booked.generationId
+  for (const e of ['start_submission', 'poll_status'] as const) await handleVideoMessage(w.deps, (await readInflightOutbox(w.db, taskId, e))!.payload, 'queue')
+  const later = new Date(+now + 300000), report = await inspectReview(w.db, taskId, later)
+  assert.equal(report.concurrent, true); assert.equal(report.budgetMicros, 210000); assert.deepEqual(report.actions, ['resolve-absent'])
+  const cmd = { taskId, version: report.version, action: 'resolve-absent' as const, actor: 'fixture', reason: 'Provider confirmed no acceptance', evidence: 'support-77' }
+  await assert.rejects(applyReview(w.db, { ...cmd, evidence: '' }, 1, later), /evidence/)
+  await assert.rejects(applyReview(w.db, { ...cmd, action: 'recover' }, 1, later), /unavailable/)
+  // Historical checkpoints can record dispatch intent in metadata alone.
+  w.handle.sqlite.prepare(`update video_attempts set acceptance_status='not_submitted', submitted_at=null,
+    recovery_metadata=json_set(recovery_metadata,'$.phase','dispatch_started') where generation_id=?`).run(taskId)
+  const intent = await inspectReview(w.db, taskId, later)
+  assert.equal(intent.concurrent, true)
+  assert.equal(intent.budgetMicros, 210000)
+  const result = await applyReview(w.db, cmd, 1, later); assert.equal(result.status, 'failed'); assert.equal(result.budgetMicros, 0); assert.equal(result.concurrent, false)
+  assert.equal((await applyReview(w.db, cmd, 1, later)).credits.filter(op => op.operation === 'return').length, 1)
+  assert.equal(w.payloads.length, 1)
 })

@@ -1,5 +1,5 @@
 /** 仅供服务端/核心使用；不可将此入口作为浏览器 DTO barrel。 */
-import type { Capability, GenerationInput, GenerationParameters, LogicalModel } from './public.ts'
+import type { Capability, GenerationInput, GenerationParameters, LogicalModel, RetailPrice } from './public.ts'
 
 export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [key: string]: JsonValue }
 export type JsonObject = { readonly [key: string]: JsonValue }
@@ -32,12 +32,6 @@ export interface CostRule {
   readonly source: string
   readonly effectiveAt: string
   readonly verifiedAt: string
-}
-
-export interface RetailPrice {
-  readonly creditCost: number
-  readonly singlePriceCents: number
-  readonly currency: string
 }
 
 export interface ProviderModelExecution {

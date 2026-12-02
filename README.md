@@ -1,10 +1,13 @@
 # ReelBam
 
-ReelBam 是基于 Nuxt 4、Clerk 和 Cloudflare 的视频模板平台。Night Walk v2 已接入单图生成任务，授权测试账户可以使用测试 Credits 提交五秒 Kling 动画。真实推理默认关闭。多供应商配置、开发命令、Preview 资源、恢复流程及单次付费验证步骤见[视频引擎开发指南](docs/VIDEO_ENGINE_V01.md)。模型映射、图片访问及迁移验收见 [Step 4 报告](docs/reviews/STEP4_MODEL_MAPPERS_AND_INPUT_ASSETS.md)。[v0.1 验收记录](docs/reviews/VIDEO_ENGINE_V01.md)
+ReelBam 是运行在 Cloudflare 上的 Nuxt 4 视频模板平台。Night Walk 与 Cinematic Portrait 共用单图生成器、Credits 账本、异步 Video Worker 和私有作品库。两款模板均处于 Preview。真实生成对经过明确授权的测试账户开放，默认关闭。
 
-私有视频转存、故障恢复、Range 播放及 Chrome 下载的验收结果见 [Step 5 报告](docs/reviews/STEP5_REMOTE_VIDEO_OUTPUT.md)。
-
-Cinematic Portrait 已接入 `/templates/cinematic-portrait`，本地验收通过，首次真实 fal 推理待执行。[Step 6 报告](docs/reviews/STEP6_CINEMATIC_PORTRAIT.md) · [单次 Preview 测试](docs/CINEMATIC_PORTRAIT_SMOKE.md) · [新增模板指南](docs/VIDEO_TEMPLATE_GUIDE.md)
+| 从哪里开始 | 文档 |
+| --- | --- |
+| 模块、页面、状态与当前交付 | [架构](docs/REELBAM_ARCHITECTURE.md) · [进度](docs/REELBAM_PROGRESS.md) · [工程基线验收](docs/reviews/STEP7_5_ARCHITECTURE_CLEANUP.md) |
+| 开发与接口 | [AGENTS.md](AGENTS.md) · [API 合同](docs/API_REFERENCE.md) |
+| 模型、模板与运维 | [视频引擎及人工复核](docs/VIDEO_ENGINE_V01.md) · [模板新增指南](docs/VIDEO_TEMPLATE_GUIDE.md) · [单次真实生成验收](docs/CINEMATIC_PORTRAIT_SMOKE.md) |
+| 阶段证据 | [Step 4 模型及输入](docs/reviews/STEP4_MODEL_MAPPERS_AND_INPUT_ASSETS.md) · [Step 5 私有成片](docs/reviews/STEP5_REMOTE_VIDEO_OUTPUT.md) · [Step 6 人像模板](docs/reviews/STEP6_CINEMATIC_PORTRAIT.md) · [Step 7 生成器与作品](docs/reviews/STEP7_GENERATOR_AND_MY_CREATIONS.md) |
 
 ## 已保留
 
@@ -55,12 +58,12 @@ D1 用户通过受保护 API 中的 `ensureLocalUser` 按需同步；`/api/me` �
 三个套餐都是一次性充值。模板按自己的规则消耗通用 Credits。`single_generation` 的六个预设键为 `generation_199`、`generation_299`、`generation_399`、`generation_499`、`generation_699` 和 `generation_999`，对应 USD 1.99、2.99、3.99、4.99、6.99 和 9.99。多个模板可以选同一个键。
 
 - **调整商品**。修改商品条目的名称、金额、币种、数量、有效期、目录启用状态或排序，运行 `pnpm db:seed:generate` 并提交生成的 `database/catalog.sql`。在目标环境应用种子后，服务端会逐项校验目录、数据库和 Creem 上的金额。重复执行种子会同步商品定义，保留各环境已有的 Creem 映射和价格启用状态。
-- Night Walk 的测试售价为 13 Credits，单次展示价为 USD 1.99。调整模板售价时更新 `shared/templates.ts` 中的覆盖值与 `pricing.revision`。Night Walk 的原有展示片约六秒，测试生成固定五秒，保留源图构图。`/templates/night-walk` 是带 `noindex` 的工程预览，正式目录只选取 `published` 模板。
+- Night Walk 的测试售价为 13 Credits，单次展示价为 USD 1.99。调整模板售价时更新 `shared/templates.ts` 中的覆盖值与 `pricing.revision`。Night Walk 的展示片约六秒，测试生成固定五秒，保留源图构图。`/templates` 展示有公开视频的 Preview 或已发布模板。Night Walk 的独立页面目前使用 `noindex`。
 - 充值订单在创建时保存内部键、Creem 商品 ID、金额、币种、Credits 数量和有效期。验签回调按订单快照发放并记录实付金额。新版订单回调省略实付金额时，会向 Creem 查询同一笔 Checkout。已有订单继续使用购买时的权益，包括早期的 5、10、30 Credits 及现行的 50、100、300 Credits。使用同一幂等键和同一套餐的任一编码重试都会返回原订单的处理结果。
 
 ## Creem 映射与上线顺序
 
-1. 在目标 D1 应用 `drizzle/0004_v1_pricing.sql`，再应用 `database/catalog.sql`。本地分别使用 `pnpm db:deploy-local` 和 `pnpm db:seed-local`。迁移扩展商品类型并为订单新增可空快照列。已有商品保留原主键、映射与外键，旧订单的新增列为空。迁移无需换算余额或改写订单权益。
+1. 在目标 D1 应用 journal 中的全部迁移（其中 `0004` 引入 V1 商品），再应用 `database/catalog.sql`。本地分别使用 `pnpm db:deploy-local` 和 `pnpm db:seed-local`。迁移扩展商品类型并为订单新增可空快照列。已有商品保留原主键、映射与外键，旧订单的新增列为空。迁移无需换算余额或改写订单权益。
 2. 在对应 Creem 环境选择启用的、一次性、含税商品。让商品的币种和售价与目录一致。复制 `database/configure-products.sql.example`，只为已准备销售的商品填入该环境的真实 ID，其他项保留 `NULL`。例如本地执行以下命令。
 
 ```sh
@@ -103,14 +106,11 @@ GA4 ID `G-SNYP5DWY31` 直接写在 `app/plugins/analytics.client.ts`，不需要
 
 ## 部署到自己的 Worker / D1
 
-本模板未创建或部署任何云资源。先登录 Wrangler，创建你自己的 D1：
+本地双 Worker 使用 `pnpm video:local:init`、`pnpm db:preflight local`、`pnpm build` 和 `pnpm video:dev`，状态位于 `.wrangler/state/video-local`。常规 Nuxt 和 `db:deploy-local` 的默认本地 D1 使用不同的持久化目录。`--persist-to` 可指定另一份本地视频测试状态。
 
-```sh
-pnpm exec wrangler login
-pnpm exec wrangler d1 create your-app-db
-```
+Preview Web 使用 `wrangler.preview.jsonc`，Video 使用 `workers/video-worker/wrangler.jsonc --env preview`。生产两个配置的 D1 ID 当前为占位值。为获准发布的目标分别配置两个 Worker 的 D1、私有 R2、Queue/DLQ、Service Binding、Cron 和应用 origin，核对环境隔离。生产两端均须设置 `APP_ENVIRONMENT=production`。
 
-编辑 `wrangler.jsonc`：Worker name、D1 database_name/database_id；将 `APP_ENVIRONMENT` 改为 `production`、`APP_URL` 与 `NUXT_PUBLIC_SITE_URL` 改成自己的 HTTPS origin。按需添加自定义域名 routes，配置站点名称、GA ID、支付开关。现有配置未绑定原项目域名或资源。
+部署前的 `pnpm db:preflight preview` 或 `pnpm db:preflight production` 只读查询目标 D1。它核对两端绑定、迁移目录、仓库 journal、已应用 SQL 顺序与资产可用性列。任一不一致将中止。当前记录为 `0007_output_availability.sql`，下次发布以检出版本的 journal 为准。需要补迁移时先取得目标数据库授权，再单独执行迁移并重跑预检。[迁移日志](drizzle/meta/_journal.json) · [预检实现](scripts/check-migrations.mjs)
 
 生产 secrets 使用 Wrangler 独立设置（不要提交到源码）：
 
@@ -123,32 +123,38 @@ pnpm exec wrangler secret put CREEM_WEBHOOK_SECRET
 
 Clerk publishable key 是公开配置，也可作为 vars；secret key 和 Creem keys 必须保持服务端 secret。构建环境的 `.env`/CI 也需配置两个 Clerk keys，以启用 Clerk 模块。以上命令仅为操作说明，本次抽取未执行。
 
-```sh
-pnpm db:deploy
-pnpm db:seed
-# 在自己的远端 D1 执行正式商品映射 SQL
-pnpm cf-typegen
-pnpm deploy:check
-pnpm deploy
-```
-
-`deploy` 包含占位 D1 ID、生产 origin 和 Clerk 构建配置检查。`deploy:check` 仅构建和 dry-run 打包，不验证远端 secrets、Clerk 登录或真实支付。生产部署不会自动上传本地 `.env`。
+`pnpm deploy` 与 `pnpm deploy:video` 使用生产配置。`pnpm deploy:preview` 与 `pnpm deploy:video:preview` 使用独立 Preview 配置。这四个命令先做迁移预检。远端迁移、种子、部署和真实模型调用都需要针对目标的授权。
 
 ## 验证和开发
 
 ```sh
-pnpm test:unit
-pnpm typecheck
 pnpm lint
-pnpm build
+pnpm typecheck
+pnpm typecheck:video
+pnpm typecheck:video-bindings
 pnpm db:check
-pnpm preview:worker
+pnpm test:unit
+pnpm test:template
+pnpm test:video
+pnpm test:data
+pnpm test:video-fixture
+pnpm build
+pnpm test:video-engine
+pnpm test:video-browser
+pnpm test:creation-browser
 ```
 
-`db:deploy-local` / `db:seed-local` 只修改本地模拟 D1；无 `local` 的对应命令操作你配置的远端 D1。Worker 预览默认端口 8787，测试支付时将 `.dev.vars` 中的 APP_URL 改成实际访问 origin。
+浏览器回归使用系统 Chrome 与 Playwright。测试可从 `REELBAM_PLAYWRIGHT` 指向的安装载入 Playwright。验证 Preview 构建时使用以下命令，最后用 `pnpm build` 恢复默认生产产物。
 
-核心文件：`shared/billing-catalog.ts`（商品）、`server/utils/zBilling`（支付核心）、`server/api/webhooks/creem.post.ts`（到账/退款）、`server/database/schema/index.ts`（数据库）、`app/plugins/analytics.client.ts`（GA）、`nuxt.config.ts` / `wrangler.jsonc`（运行配置）。
+```sh
+pnpm build:preview
+REELBAM_EXPECT_GENERATOR_PREVIEW=1 node --experimental-transform-types --import ./scripts/alias-register.mjs --test tests/site-browser.mjs
+pnpm exec wrangler deploy --dry-run --config wrangler.preview.jsonc --outdir /tmp/reelbam-web-preview
+pnpm exec wrangler deploy --dry-run --config workers/video-worker/wrangler.jsonc --env preview --outdir /tmp/reelbam-video-preview
+```
 
-### Nuxt 4.5.2 升级说明
+`pnpm deploy:check` 构建并 dry-run 默认 Web Worker。真实 Clerk 会话、请求级账单、远端资源和成片质量仍待在相应环境验收。[工程回归及限制](docs/reviews/STEP7_5_ARCHITECTURE_CLEANUP.md)
+
+### 历史记录 · Nuxt 4.5.2 升级
 
 升级后已验证类型检查、lint、139 项单元测试、普通构建、启用 Clerk 模块的构建以及 Worker dry-run。开发服务器首页响应正常。当前上游 Nuxt CLI 的 `@bomb.sh/tab` 对 `cac` 的 peer 版本声明，以及 Nuxt DevTools 的 Vite hook 会出现兼容性警告；本次检查未发现影响启动或构建。真实 Clerk 登录和 Creem 支付仍需使用自己的配置验证。

@@ -1,5 +1,5 @@
 import { runDatabaseOperation } from '../database/client'
-import { getAvailableCredits } from '../../packages/data/src/credits/spendable.ts'
+import { getAvailableCredits } from '@reelbam/data/credits/spendable'
 import { ensureLocalUser } from '../services/users'
 import { toPublicUserDto } from '../services/user-profile'
 import { handleApiEnvelopeError } from '../utils/errors'

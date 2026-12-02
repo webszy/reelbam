@@ -1,5 +1,5 @@
 import type { JsonObject } from '@reelbam/video-contracts/internal'
-import type { GenerationOutput } from '../../../video-core/src/provider.ts'
+import type { GenerationOutput } from '@reelbam/video-core/provider'
 import { OUTPUT_LIMITS, type OutputPersistenceContext, type StoredVideoObject } from './output.ts'
 
 export const VIDEO_STEP_ID = 'generate'
@@ -29,7 +29,7 @@ export interface VideoQueueMessage {
 }
 
 export interface VideoQueueSender {
-  send(message: VideoQueueMessage, options?: { readonly delaySeconds?: number }): Promise<void>
+  send(message: VideoQueueMessage, options?: { readonly delaySeconds?: number }): Promise<unknown>
 }
 
 export interface VideoObjectStore {

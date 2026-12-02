@@ -1,5 +1,5 @@
 import { creationFilters, type CreationFilter } from '../../../../shared/creation'
-import { listCreations } from '../../../../packages/data/src/video/creations'
+import { listCreations } from '@reelbam/data/video/creations'
 import { getDatabase } from '../../../database/client'
 import { videoUser, webVideoEnv } from '../../../utils/video-access'
 

@@ -47,6 +47,7 @@ test('Worker enables Mock only in development/test and registers no production f
     }
     const production = engineDeps({ ...bindings, APP_ENVIRONMENT: 'production' })
     assert.equal(production.environment, 'production')
+    assert.equal(production.fixture, undefined)
     assert.throws(() => production.providers.forSnapshot(snapshot), /Provider adapter unavailable/)
     assert.throws(() => localMockRegistries('production', { nowMs: () => 0 }), /explicit development or test/)
     const restricted = { ...bindings, APP_ENVIRONMENT: 'test', VIDEO_OUTPUT_MAX_BYTES: '1024', VIDEO_OUTPUT_MAX_REDIRECTS: '0',

@@ -1011,6 +1011,7 @@ const TERMINAL_POSTINGS: readonly TerminalPostingRule[] = [
   { fromStatus: 'storing', event: 'storage_irrecoverable', toStatus: 'failed', creditReturn: true, attemptLease: true, outboxEvent: 'store_output' },
   { fromStatus: 'needs_review', event: 'recovery_confirmed_absent', toStatus: 'failed', creditReturn: true, attemptLease: true, outboxEvent: null },
   { fromStatus: 'needs_review', event: 'provider_failed', toStatus: 'failed', creditReturn: true, attemptLease: true, outboxEvent: null },
+  { fromStatus: 'needs_review', event: 'storage_irrecoverable', toStatus: 'failed', creditReturn: true, attemptLease: true, outboxEvent: null },
   { fromStatus: 'storing', event: 'output_stored', toStatus: 'succeeded', creditReturn: false, attemptLease: true, outboxEvent: 'store_output' },
 ]
 

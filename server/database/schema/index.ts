@@ -22,4 +22,4 @@ export {
   videoGenerations,
   videoOutbox,
   videoProviderCosts,
-} from '../../../packages/data/src/schema/index.ts'
+} from '@reelbam/data/schema'

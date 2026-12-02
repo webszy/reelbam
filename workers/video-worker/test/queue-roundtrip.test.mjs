@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { Miniflare } from '../../../node_modules/.pnpm/miniflare@4.20260722.0/node_modules/miniflare/dist/src/index.js'
+import { Miniflare } from './local-runtime.mjs'
 
 const MAIN = 'reelbam-video-jobs'
 const DLQ = 'reelbam-video-jobs-dlq'

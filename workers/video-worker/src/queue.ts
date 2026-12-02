@@ -1,4 +1,4 @@
-import { DLQ_QUEUE_NAME, MAIN_QUEUE_NAME, parseVideoQueueMessage } from '../../../packages/data/src/video/protocol.ts'
+import { DLQ_QUEUE_NAME, MAIN_QUEUE_NAME, parseVideoQueueMessage } from '@reelbam/data/video/protocol'
 import type { VideoQueueBatch, VideoWorkerEnv } from './bindings.ts'
 import { runQueueMessage } from './generation-runner.ts'
 

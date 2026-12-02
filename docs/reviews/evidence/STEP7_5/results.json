@@ -1,0 +1,853 @@
+{
+  "parentCommit": "e31e4258def3f17c6265f8bb7a2cca6a9c2a1354",
+  "workingTreeFingerprint": {
+    "fileCount": 517,
+    "sha256": "e812424b4b590b31d4f4b75fdcbb038a3ef69646403a2d257867a422d029ab7b",
+    "exclude": "docs/reviews/evidence/STEP7_5/results.json",
+    "algorithm": "Sort unique NUL-delimited paths from git ls-files -coz --exclude-standard by raw path bytes. Omit deleted paths and this JSON. For each existing path append ASCII Git-style mode (120000 for symlinks, otherwise 100755 if owner-executable or 100644), one space, raw repo-relative path, NUL, and the raw SHA-256 digest of its contents (symlink target bytes for links). SHA-256 the concatenated records."
+  },
+  "date": "2026-12-02",
+  "timezone": "Asia/Shanghai",
+  "baseline": "ReelBam Video Generation Baseline v0.1",
+  "status": "Engineering Ready / Real Smoke Test Pending",
+  "worktree": "main, uncommitted",
+  "runtime": {
+    "node": "v24.19.0",
+    "pnpm": "pnpm@11.24.0",
+    "nuxt": "4.5.2",
+    "wrangler": "4.114.0",
+    "chrome": "158.0.8127.89"
+  },
+  "inventory": {
+    "topLevelTrackedDirectories": [
+      ".openidea",
+      "ReelBam-Logo-Kit",
+      "app",
+      "database",
+      "docs",
+      "drizzle",
+      "packages",
+      "patches",
+      "public",
+      "scripts",
+      "server",
+      "shared",
+      "tests",
+      "workers"
+    ],
+    "unchangedFileInventories": {
+      "app/pages": [
+        "demo_templates.vue",
+        "index.vue",
+        "login.vue",
+        "my-creations.vue",
+        "preview/single-image-generator.vue",
+        "pricing.vue",
+        "privacy.vue",
+        "refund-policy.vue",
+        "templates/[slug].vue",
+        "templates/index.vue",
+        "terms.vue"
+      ],
+      "app/composables": [
+        "useCreationTask.ts",
+        "useFilmWall.ts",
+        "useLoginModal.ts",
+        "useTemplateVideo.ts",
+        "useVideoCredits.ts",
+        "useVideoPhoto.ts",
+        "useVideoPreview.ts"
+      ],
+      "server/api": [
+        "billing/checkout.post.ts",
+        "billing/credit-packs.get.ts",
+        "billing/history.get.ts",
+        "billing/orders/[id].get.ts",
+        "billing/summary.get.ts",
+        "cards.get.ts",
+        "me.get.ts",
+        "video/access.get.ts",
+        "video/assets/[id].ts",
+        "video/assets/index.post.ts",
+        "video/generations/[id].get.ts",
+        "video/generations/index.get.ts",
+        "video/generations/index.post.ts",
+        "video/generations/lookup.get.ts",
+        "video/input/[id].ts",
+        "webhooks/creem.post.ts"
+      ]
+    },
+    "app/components": {
+      "parentFiles": [
+        "BrandLogo.vue",
+        "auth/Actions.vue",
+        "auth/ClerkActions.client.vue",
+        "auth/ClerkLoginPanel.client.vue",
+        "auth/LoginModal.vue",
+        "auth/LoginPanel.vue",
+        "billing/Account.client.vue",
+        "billing/Benefits.vue",
+        "billing/CheckoutButton.vue",
+        "billing/ClerkCheckoutButton.client.vue",
+        "billing/Faq.vue",
+        "billing/PaymentStatus.client.vue",
+        "billing/Plans.vue",
+        "creation/Entry.vue",
+        "generator/single-image/GenerationActions.vue",
+        "generator/single-image/GenerationResult.vue",
+        "generator/single-image/GenerationStatus.vue",
+        "generator/single-image/GeneratorHeader.vue",
+        "generator/single-image/ImageUploader.vue",
+        "generator/single-image/SingleImageGenerator.vue",
+        "generator/single-image/TemplateInformation.vue",
+        "generator/single-image/TemplatePreview.vue",
+        "home/FilmGallery.vue",
+        "home/FilmPlaceholder.vue",
+        "home/FilmPreview.vue",
+        "home/RevolverStage.client.vue",
+        "template/Card.vue",
+        "template/Filters.vue",
+        "template/Gallery.vue",
+        "template/Landing.vue",
+        "template/Mark.vue"
+      ],
+      "added": [
+        "creation/TemplateGenerator.vue"
+      ],
+      "removed": [
+        "home/RevolverStage.client.vue"
+      ],
+      "currentCount": 31
+    },
+    "server/services": {
+      "parentFiles": [
+        "billing-checkout.ts",
+        "user-profile.ts",
+        "users.ts",
+        "video/create-generation.ts"
+      ],
+      "added": [
+        "billing/history.ts",
+        "billing/summary.ts",
+        "billing/webhook.ts",
+        "video/access.ts",
+        "video/submit-template.ts"
+      ],
+      "removed": [],
+      "currentCount": 9
+    },
+    "workspaceDependencies": {
+      "parent": {
+        "reelbam": [],
+        "@reelbam/data": [
+          "@reelbam/video-contracts"
+        ],
+        "@reelbam/template-core": [
+          "@reelbam/video-contracts",
+          "@reelbam/video-core"
+        ],
+        "@reelbam/video-contracts": [],
+        "@reelbam/video-core": [
+          "@reelbam/video-contracts"
+        ]
+      },
+      "current": {
+        "reelbam": [
+          "@reelbam/data",
+          "@reelbam/template-core",
+          "@reelbam/video-contracts",
+          "@reelbam/video-core"
+        ],
+        "@reelbam/data": [
+          "@reelbam/video-contracts",
+          "@reelbam/video-core"
+        ],
+        "@reelbam/template-core": [
+          "@reelbam/video-contracts",
+          "@reelbam/video-core"
+        ],
+        "@reelbam/video-contracts": [],
+        "@reelbam/video-core": [
+          "@reelbam/video-contracts"
+        ]
+      }
+    },
+    "httpMethodPathCombinations": 19,
+    "resolvedSourceImports": {
+      "parent": {
+        "files": 172,
+        "edges": 521,
+        "crossPackageRelativeSrcReferences": 113,
+        "filesWithCrossPackageRelativeSrcReferences": 43,
+        "cyclesIncludingTypeEdges": [
+          [
+            "packages/video-core/src/provider.ts",
+            "packages/video-core/src/mappers.ts",
+            "packages/video-core/src/provider.ts"
+          ]
+        ]
+      },
+      "current": {
+        "files": 178,
+        "edges": 549,
+        "crossPackageRelativeSrcReferences": 0,
+        "filesWithCrossPackageRelativeSrcReferences": 0,
+        "cyclesIncludingTypeEdges": [
+          [
+            "packages/video-core/src/provider.ts",
+            "packages/video-core/src/mappers.ts",
+            "packages/video-core/src/provider.ts"
+          ]
+        ]
+      },
+      "runtimeCycleCountAfterTypeErasure": 0
+    }
+  },
+  "lockfile": {
+    "addedWorkspaceImporterLines": 15,
+    "packageAndSnapshotSectionsSha256": "d27d3346b85756532419e71d5cd8b0c7f617f3b10947fa28e1a10c95f59cc1a2",
+    "matchParent": true
+  },
+  "regression": {
+    "suiteColumns": [
+      "parentPassed",
+      "workingTreePassed"
+    ],
+    "suites": {
+      "test:unit": [
+        185,
+        187
+      ],
+      "test:template": [
+        99,
+        99
+      ],
+      "test:video": [
+        36,
+        36
+      ],
+      "test:data": [
+        159,
+        165
+      ],
+      "test:video-engine": [
+        72,
+        72
+      ],
+      "test:video-fixture": [
+        2,
+        2
+      ],
+      "test:video-browser": [
+        2,
+        2
+      ],
+      "test:creation-browser": [
+        4,
+        7
+      ]
+    },
+    "suiteExecutions": [
+      559,
+      570
+    ],
+    "failedSkippedCancelledTodoPerSuite": 0,
+    "extraPreviewSiteChecks": 3,
+    "exitCodeColumns": [
+      "phase",
+      "commandOrArtifact",
+      "exitCode"
+    ],
+    "checkExitCodes": [
+      [
+        "before",
+        "build",
+        0
+      ],
+      [
+        "before",
+        "db-check",
+        0
+      ],
+      [
+        "before",
+        "lint",
+        0
+      ],
+      [
+        "before",
+        "prepare",
+        0
+      ],
+      [
+        "before",
+        "typecheck-video-bindings",
+        0
+      ],
+      [
+        "before",
+        "typecheck-video",
+        0
+      ],
+      [
+        "before",
+        "typecheck",
+        0
+      ],
+      [
+        "before",
+        "video-dry",
+        0
+      ],
+      [
+        "before",
+        "web-dry",
+        0
+      ],
+      [
+        "final",
+        "build",
+        0
+      ],
+      [
+        "final",
+        "db-check",
+        0
+      ],
+      [
+        "final",
+        "lint",
+        0
+      ],
+      [
+        "final",
+        "typecheck-video-bindings",
+        0
+      ],
+      [
+        "final",
+        "typecheck-video",
+        0
+      ],
+      [
+        "final",
+        "typecheck",
+        0
+      ],
+      [
+        "final",
+        "video-default-dry",
+        0
+      ],
+      [
+        "final",
+        "video-dry",
+        0
+      ],
+      [
+        "final",
+        "web-dry",
+        0
+      ],
+      [
+        "preview",
+        "build-preview",
+        0
+      ],
+      [
+        "preview",
+        "site",
+        0
+      ],
+      [
+        "preview",
+        "video-dry",
+        0
+      ],
+      [
+        "preview",
+        "web-dry",
+        0
+      ]
+    ],
+    "lintWarnings": [
+      1,
+      0
+    ]
+  },
+  "migrations": {
+    "journal": [
+      "0000_fast_magdalene",
+      "0001_video_business",
+      "0002_provider_cost_check",
+      "0003_ledger_integrity",
+      "0004_v1_pricing",
+      "0005_video_generation_booking",
+      "0006_input_asset_management",
+      "0007_output_availability"
+    ],
+    "freshWranglerLocalPreflightExit": 0,
+    "preflightAtPreviousVersionExit": 1,
+    "populatedUpgradePreflightExit": 0,
+    "assetColumnAfterUpgrade": {
+      "cid": 15,
+      "name": "output_unavailable",
+      "type": "INTEGER",
+      "notnull": 1,
+      "dflt_value": "false",
+      "pk": 0
+    },
+    "verifiedHistoricalRowAfterUpgrade": {
+      "status": "succeeded",
+      "status_version": 4,
+      "output_asset_id": "asset_step75",
+      "output_unavailable": 0,
+      "remaining_quantity": 13,
+      "balance_after": 13
+    },
+    "foreignKeyErrors": 0,
+    "comparedBeforeAndAfter": [
+      "user row",
+      "task ID and status version",
+      "output asset ID, object key and SHA-256",
+      "grant remaining and ledger balance"
+    ]
+  },
+  "reviewCli": {
+    "initialProbeColumns": [
+      "action",
+      "exitCode",
+      "status",
+      "occupiesSlot",
+      "budgetMicros"
+    ],
+    "initialProbes": [
+      [
+        "inspect",
+        0,
+        "needs_review",
+        true,
+        210000
+      ],
+      [
+        "inspect",
+        0,
+        "needs_review",
+        false,
+        210000
+      ],
+      [
+        "recover",
+        1,
+        "needs_review",
+        false,
+        210000
+      ],
+      [
+        "resolve-absent",
+        1,
+        "needs_review",
+        true,
+        210000
+      ],
+      [
+        "resolve-absent",
+        0,
+        "failed",
+        false,
+        0
+      ],
+      [
+        "resolve-absent",
+        0,
+        "failed",
+        false,
+        0
+      ],
+      [
+        "recover",
+        0,
+        "storing",
+        true,
+        210000
+      ],
+      [
+        "recover",
+        0,
+        "storing",
+        true,
+        210000
+      ]
+    ],
+    "settlementsAndBillReplay": [
+      {
+        "action": "inspect",
+        "rc": 0,
+        "status": "needs_review",
+        "slot": true,
+        "budgetMicros": 210000,
+        "returns": 0,
+        "actuals": 0
+      },
+      {
+        "action": "resolve-failed",
+        "rc": 1,
+        "status": "needs_review",
+        "slot": true,
+        "budgetMicros": 210000,
+        "returns": 0,
+        "actuals": 0
+      },
+      {
+        "action": "resolve-failed",
+        "rc": 0,
+        "status": "failed",
+        "slot": false,
+        "budgetMicros": 180000,
+        "returns": 1,
+        "actuals": 1
+      },
+      {
+        "action": "resolve-failed",
+        "rc": 0,
+        "status": "failed",
+        "slot": false,
+        "budgetMicros": 180000,
+        "returns": 1,
+        "actuals": 1
+      },
+      {
+        "action": "inspect",
+        "rc": 0,
+        "status": "needs_review",
+        "slot": false,
+        "budgetMicros": 210000,
+        "returns": 0,
+        "actuals": 0
+      },
+      {
+        "action": "resolve-output-lost",
+        "rc": 1,
+        "status": "needs_review",
+        "slot": false,
+        "budgetMicros": 210000,
+        "returns": 0,
+        "actuals": 0
+      },
+      {
+        "action": "resolve-output-lost",
+        "rc": 0,
+        "status": "failed",
+        "slot": false,
+        "budgetMicros": 210000,
+        "returns": 1,
+        "actuals": 0
+      },
+      {
+        "action": "resolve-output-lost",
+        "rc": 0,
+        "status": "failed",
+        "slot": false,
+        "budgetMicros": 210000,
+        "returns": 1,
+        "actuals": 0
+      },
+      {
+        "action": "inspect",
+        "rc": 0,
+        "status": "failed",
+        "slot": false,
+        "budgetMicros": 210000,
+        "returns": 1,
+        "actuals": 0
+      },
+      {
+        "action": "record-cost",
+        "rc": 1,
+        "status": "failed",
+        "slot": false,
+        "budgetMicros": 210000,
+        "returns": 1,
+        "actuals": 0
+      },
+      {
+        "action": "record-cost",
+        "rc": 0,
+        "status": "failed",
+        "slot": false,
+        "budgetMicros": 240000,
+        "returns": 1,
+        "actuals": 1
+      },
+      {
+        "action": "record-cost",
+        "rc": 0,
+        "status": "failed",
+        "slot": false,
+        "budgetMicros": 240000,
+        "returns": 1,
+        "actuals": 1
+      }
+    ],
+    "exactConfirmationProbes": [
+      [
+        "leading zero",
+        1
+      ],
+      [
+        "different target",
+        1
+      ],
+      [
+        "identical replay",
+        0
+      ]
+    ]
+  },
+  "browser": {
+    "homepageLinks": {
+      "total": 16,
+      "template": 1,
+      "comingSoonConcepts": 15
+    },
+    "routeGate": {
+      "productionRuntimeOffOn": [
+        404,
+        404
+      ],
+      "previewRuntimeOffOn": [
+        404,
+        200
+      ]
+    },
+    "fixtureJourneys": [
+      {
+        "device": "desktop",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "browser": "158.0.8127.89",
+        "uploads": 3,
+        "creates": 3,
+        "fixtureSubmissions": 3,
+        "decoded": [
+          160,
+          90,
+          1,
+          0.7
+        ],
+        "rangeStatus": 206,
+        "downloadSha256": "665cc61f99b795554a96a73f9b7e3a6c61c91874501111f6c1d874076f6c4e29",
+        "remainingTestCredits": 0,
+        "realProviderCalls": 0
+      },
+      {
+        "device": "tablet",
+        "viewport": {
+          "width": 900,
+          "height": 1180
+        },
+        "browser": "158.0.8127.89",
+        "uploads": 2,
+        "creates": 2,
+        "fixtureSubmissions": 2,
+        "decoded": [
+          160,
+          90,
+          1,
+          0.7
+        ],
+        "rangeStatus": 206,
+        "downloadSha256": "665cc61f99b795554a96a73f9b7e3a6c61c91874501111f6c1d874076f6c4e29",
+        "remainingTestCredits": 13,
+        "realProviderCalls": 0
+      },
+      {
+        "device": "mobile",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "browser": "158.0.8127.89",
+        "uploads": 2,
+        "creates": 2,
+        "fixtureSubmissions": 2,
+        "decoded": [
+          160,
+          90,
+          1,
+          0.7
+        ],
+        "rangeStatus": 206,
+        "downloadSha256": "665cc61f99b795554a96a73f9b7e3a6c61c91874501111f6c1d874076f6c4e29",
+        "remainingTestCredits": 13,
+        "realProviderCalls": 0
+      }
+    ],
+    "pixelComparison": {
+      "reference": "docs/reviews/evidence/STEP7_CREATIONS",
+      "method": "RGB, any channel differs, same dimensions",
+      "columns": [
+        "width",
+        "height",
+        "pixelsChanged",
+        "totalPixels",
+        "percentPixelsChanged"
+      ],
+      "images": {
+        "desktop-entry.png": [
+          1440,
+          900,
+          0,
+          1296000,
+          0.0
+        ],
+        "desktop-failure.png": [
+          1440,
+          900,
+          0,
+          1296000,
+          0.0
+        ],
+        "desktop-library.png": [
+          1440,
+          900,
+          1446,
+          1296000,
+          0.11157
+        ],
+        "desktop-result.png": [
+          1440,
+          900,
+          50,
+          1296000,
+          0.00386
+        ],
+        "desktop-saving.png": [
+          1440,
+          900,
+          701,
+          1296000,
+          0.05409
+        ],
+        "desktop-upload.png": [
+          1440,
+          900,
+          0,
+          1296000,
+          0.0
+        ],
+        "mobile-entry.png": [
+          390,
+          844,
+          0,
+          329160,
+          0.0
+        ],
+        "mobile-failure.png": [
+          390,
+          844,
+          0,
+          329160,
+          0.0
+        ],
+        "mobile-library.png": [
+          390,
+          844,
+          544,
+          329160,
+          0.16527
+        ],
+        "mobile-result.png": [
+          390,
+          844,
+          50,
+          329160,
+          0.01519
+        ],
+        "mobile-saving.png": [
+          390,
+          844,
+          605,
+          329160,
+          0.1838
+        ],
+        "mobile-upload.png": [
+          390,
+          844,
+          0,
+          329160,
+          0.0
+        ],
+        "tablet-upload.png": [
+          900,
+          1180,
+          0,
+          1062000,
+          0.0
+        ]
+      }
+    }
+  },
+  "packaging": {
+    "videoWorkerScanMarkers": [
+      "adapterFunction",
+      "adapterMetadata",
+      "developmentCatalogFactory",
+      "developmentRoute",
+      "mockCostConstant",
+      "fixtureBytes",
+      "fixtureHash"
+    ],
+    "results": {
+      "previewVideo": {
+        "index.js": {
+          "bytes": 440067,
+          "sha256": "0aa4e4c168831f7ae3e4c604ebf6a7d56f2575ae6917a9d4860c1e3a0df2f94c",
+          "markerMatches": []
+        },
+        "index.js.map": {
+          "bytes": 1005725,
+          "sha256": "c4d5624af580dd70e45d0b63c2d1ea1754f28dd96840cb99f27058569d4ae4e0",
+          "markerMatches": [],
+          "mockSourceModules": []
+        },
+        "firstPartyTestSourceModules": []
+      },
+      "defaultVideo": {
+        "index.js": {
+          "bytes": 440067,
+          "sha256": "0aa4e4c168831f7ae3e4c604ebf6a7d56f2575ae6917a9d4860c1e3a0df2f94c",
+          "markerMatches": []
+        },
+        "index.js.map": {
+          "bytes": 1005731,
+          "sha256": "2d152ee0ee72ef190c5cc5ff6be55b51ee9836d156c271fdd9e6af947fbcdff5",
+          "markerMatches": [],
+          "mockSourceModules": []
+        },
+        "firstPartyTestSourceModules": []
+      },
+      "previewWeb": {
+        "publicAssetFiles": 112,
+        "totalKiB": 2125.85,
+        "gzipKiB": 497.3,
+        "simulatorMockInServerSourceMap": true,
+        "publicBoundaryTest": "passed",
+        "firstPartyTestSourceModules": []
+      },
+      "defaultWebBuiltAndPackedWithPreviewBindings": {
+        "publicAssetFiles": 104,
+        "totalKiB": 2087.33,
+        "gzipKiB": 490.02,
+        "simulatorMockInServerSourceMap": false,
+        "publicBoundaryTest": "passed",
+        "firstPartyTestSourceModules": []
+      }
+    }
+  },
+  "realProviderSubmissions": 0,
+  "remoteMigrations": 0,
+  "deployments": 0
+}

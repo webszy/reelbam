@@ -47,7 +47,7 @@ const DEFAULT_SCENARIO: MockScenario = {
   fixtureId: 'reelbam/mock-video-v1',
 }
 
-const MOCK_COST: ProviderCost = Object.freeze({ kind: 'actual', amountMicros: 0, currency: 'USD', source: 'mock' })
+const MOCK_COST: ProviderCost = /* @__PURE__ */ Object.freeze({ kind: 'actual', amountMicros: 0, currency: 'USD', source: 'mock' })
 
 /** 对同一快照产生稳定身份；不使用随机数、网络或当前默认路线。不是持久化签名。 */
 function identity(value: unknown): string {

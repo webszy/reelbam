@@ -200,10 +200,15 @@ test('resolving a test quote never sends a provider request and freezes the priv
 
 test('Template Core imports only its own modules, contracts and Video Core', () => {
   const directory = new URL('../../packages/template-core/src/', import.meta.url)
+  const dependencies = new Set<string>()
+  for (const name of ['video-core', 'video-contracts']) {
+    const manifest = JSON.parse(readFileSync(new URL(`../../packages/${name}/package.json`, import.meta.url), 'utf8'))
+    for (const key of Object.keys(manifest.exports)) dependencies.add(manifest.name + key.slice(1))
+  }
   for (const file of readdirSync(directory)) {
     const source = readFileSync(new URL(file, directory), 'utf8')
     for (const [, specifier] of source.matchAll(/from\s+['"]([^'"]+)['"]/g)) {
-      assert.ok(specifier?.startsWith('./') || specifier?.startsWith('../../video-core/src/') || specifier?.startsWith('@reelbam/video-contracts'), `${file}: ${specifier}`)
+      assert.ok(specifier && (specifier.startsWith('./') || dependencies.has(specifier)), `${file}: ${specifier}`)
     }
     assert.doesNotMatch(source, /\beval\s*\(|new Function\b|\bfetch\s*\(/)
   }

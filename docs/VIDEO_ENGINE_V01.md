@@ -10,7 +10,7 @@ Cinematic Portrait v1 在 `/templates/cinematic-portrait` 复用同一链路。�
 | --- | --- |
 | 模板与定价 | `shared/templates.ts` 配置公开展示与销售覆盖值。`server/templates/private.ts` 绑定一个 `providerModelId`、一项 `image-asset` 输入和私有提示词。Template Core 校验输入、模型能力和时长，并生成快照。 |
 | 模型与供应商 | `packages/video-core/src/catalog.ts` 组装注册表。`ModelRegistry` 将逻辑模型与供应商执行入口关联。`ProviderRegistry` 以供应商 ID 和适配器版本作为键。Web 只解析目标，带凭证的适配器在 Video Worker 内执行。 |
-| 上传与创建 | `POST /api/video/assets?template=night-walk` 接收原始图片，返回 `assetId`。`POST /api/video/generations` 只接收 `templateSlug`、`imageAssetId` 及 `Idempotency-Key` 请求头。Clerk 会话确定所有者。服务端解析价格、检查资产，D1 在同一事务内预占预算、扣测试 Credits 并写 Outbox。 |
+| 上传与创建 | `POST /api/video/assets?template=night-walk` 接收原始图片，返回 `assetId`。`POST /api/video/generations` 接收 `templateSlug`、`imageAssetId` 和 `Idempotency-Key` 请求头，新请求还须提供 `If-Match` 报价标记。Clerk 会话确定所有者。服务端解析价格、检查资产，D1 在同一事务内预占预算、扣测试 Credits 并写 Outbox。 |
 | 调度与推理 | Queue 消费者根据 D1 状态和租约认领任务，先记录提交意图，再带临时输入 URL 提交。后续消息查询已保存的 Request ID。Cron 每分钟补发到期事件。 |
 | 存储与读取 | 收到有效模型结果后分段下载 MP4 到私有 R2，登记资产和成功状态。`GET /api/video/generations`、`GET /api/video/generations/:id` 和 `GET /api/video/assets/:id` 检查所有者。视频支持单段或后缀 Range 和 `?download=1`。 |
 
@@ -78,11 +78,61 @@ Preview Web 构建时需要同时提供该环境的 `NUXT_PUBLIC_CLERK_PUBLISHAB
 
 **失败处理。** 提交结果不明时，任务进入 `submission_unknown` 后按上游证据恢复或复核。若 fal 明确拒绝提交，原账本处理返还。已受理任务沿用原 Request ID 获取结果。Worker 的查询退避上限为 60 秒，最多查询 96 次，任务时限为 90 分钟。存储窗口为 10 分钟，默认最多尝试下载或写入 6 次。完整对象可在次数或窗口耗尽后补办登记。持续缺失、归属冲突和不可恢复的输出进入 `needs_review`，由运营按 Task ID、Request ID 和账单复核。
 
+## 人工复核运维
+
+从工单取得目标环境和 ReelBam Task ID。先运行 `inspect`，省略动作时也会执行只读检查。以下示例使用本地 Wrangler 状态目录，`--persist-to` 与初始化或故障演练时的路径相同。
+
+```sh
+REVIEW_STATE=.wrangler/state/video-local
+REVIEW_TASK=gen_example
+pnpm video:review inspect --env local --task "$REVIEW_TASK" --persist-to "$REVIEW_STATE"
+```
+
+输出包含库名、任务状态和版本、各次 attempt 的受理状态、原 Request ID、租约、预计成本和实际费用凭据、消费或返还流水、输出资产，以及当前 `concurrent`、`budgetMicros` 和可执行的 `actions`。`budgetMicros` 是这一个任务对当前 UTC 日预算的占用。每次写入前核对这些字段和供应商证据。将 `confirmation` 原样复制为 `CONFIRM`，格式为 `目标环境:数据库UUID:TaskID:状态版本`。`ACTOR` 填可追查的操作者身份，`--reason` 写判断依据，`--evidence` 填受控工单、供应商记录或账单引用。已有 Request ID 的任务还须传入与检查结果完全相同的 `UPSTREAM_ID`。
+
+| 检查结果与凭据 | 可选动作 | 对账本、并发和成本的影响 |
+| --- | --- | --- |
+| 已记录提交意图，受理未知且没有 Request ID | 继续调查。有供应商明确未受理的证据，才可 `resolve-absent` | 未结案时保留槽位和预计成本，包括跨 UTC 日。确认未受理后按原消费返还并解除预占。 |
+| 已受理，执行结果待定，有原 Request ID | `recover` 继续查询。供应商已确认最终失败可 `resolve-failed` | 未确认结束时占槽。恢复重用原 Request ID。结案释放槽位并按原账本返还，计费凭据独立保留。 |
+| 有上游完成或转存检查点，成片尚未登记 | `recover` 恢复原任务，或凭不可恢复的证据 `resolve-output-lost` | 等待人工处理期间可释放并发，仍保留成本。恢复工作需重新取得容量。Worker 校验原 R2 对象或使用原请求取回输出。 |
+| 已成功或失败，有原 Request ID 且待核账 | 取得归属于该请求的账单后 `record-cost` | 记录账单 ID、整数 micro USD、来源及观测时间。明确待核的费用跨日维持预计占用，实际费用计入核实当天。补账不产生第二次 Credits 操作。 |
+
+以下为独立工单的动作示例。选择 `inspect.actions` 列出的一个动作，替换对应任务、确认值、操作者和证据。场景一旦改变就重新检查。
+
+```sh
+pnpm video:review recover --env local --task "$REVIEW_TASK" --persist-to "$REVIEW_STATE" \
+  --confirm "$CONFIRM" --actor "$ACTOR" --request-id "$UPSTREAM_ID" \
+  --reason '原请求仍可查询，存储故障已修复' --evidence "$CASE_REF"
+
+pnpm video:review resolve-absent --env local --task "$REVIEW_TASK" --persist-to "$REVIEW_STATE" \
+  --confirm "$CONFIRM" --actor "$ACTOR" \
+  --reason '供应商支持已核实本次提交未受理' --evidence "$CASE_REF"
+
+pnpm video:review resolve-failed --env local --task "$REVIEW_TASK" --persist-to "$REVIEW_STATE" \
+  --confirm "$CONFIRM" --actor "$ACTOR" --request-id "$UPSTREAM_ID" \
+  --reason '供应商确认该请求最终失败' --evidence "$CASE_REF"
+
+pnpm video:review resolve-output-lost --env local --task "$REVIEW_TASK" --persist-to "$REVIEW_STATE" \
+  --confirm "$CONFIRM" --actor "$ACTOR" --request-id "$UPSTREAM_ID" \
+  --reason '上游确认输出无法恢复，私有存储也无可校验的原件' --evidence "$CASE_REF"
+
+pnpm video:review record-cost --env local --task "$REVIEW_TASK" --persist-to "$REVIEW_STATE" \
+  --confirm "$CONFIRM" --actor "$ACTOR" --request-id "$UPSTREAM_ID" \
+  --reason '已核对请求级美元账单' --evidence "$INVOICE_REF" \
+  --bill "$BILL_ID" --actual-micros "$ACTUAL_MICROS"
+```
+
+`BILL_ID` 取供应商账单标识，`ACTUAL_MICROS` 取已核实的美元金额乘以 1,000,000。已受理的任务在 `resolve-failed` 或 `resolve-output-lost` 时若有账单，可同时传这两个参数。账单待出时省略两者，保留待核金额。只有供应商确认实际为零，才录入零和相应凭据。
+
+CLI 仅绑定 D1。`recover` 通过租约、任务版本与同一事务中的 Outbox 安排 `poll_status` 或 `store_output`，由现有 Queue/Cron 和 Worker 继续工作。状态已变、租约在用或并发已满时重新 `inspect`。写入响应丢失时，可使用原确认值和完全相同的命令重放，检查原审计记录、唯一返还及实际成本行。最后将新的 `status`、`outputAssetId`、额度流水及成本凭据记入工单。[CLI](../scripts/video-review.mjs) · [复核实现](../packages/data/src/video/review.ts) · [预算规则](../packages/data/src/video/admission.ts)
+
+远端操作以目标环境的授权为前提。命令用 `--env preview` 或 `--env production`，省略仅适用于本地的 `--persist-to`。CLI 会比对两个 Worker 的 D1 名称和 UUID，拒绝远端占位库及与另一环境重复的库。先在目标执行只读检查，再使用该目标给出的确认值。
+
 ## 单次真实 Smoke Test
 
 本步骤以一个独立 Preview 环境、一名已授权测试员、一张有使用权的照片、一笔 Standard 五秒任务为限。执行前记录操作者的明确预算确认（预计 USD 0.21）、本次允许的账户和素材授权。先完成离线验证。
 
-1. 确认 Preview 两个 Worker、资源绑定、Cron、Clerk 和 D1 迁移 `0006` 均已就绪。Preview 的 Web 页面必须能接受 fal 对签名输入的 HTTPS GET。若环境受访问代理保护，须允许该签名路由由 fal 读取并保留应用内签名校验。
+1. 确认 Preview 两个 Worker、资源绑定、Cron、Clerk 均已就绪，并经授权运行 `pnpm db:preflight preview` 核对当前 journal 全部迁移。Preview 的 Web 页面必须能接受 fal 对签名输入的 HTTPS GET。若环境受访问代理保护，须允许该签名路由由 fal 读取并保留应用内签名校验。
 2. 单独为 Preview Video Worker 配置 `FAL_KEY` 和 `VIDEO_INPUT_SIGNING_KEY`。以下命令交互式读取值，不会将值写进项目。确认 `VIDEO_INPUT_ORIGIN` 指向当前 Preview Web。
 
    ```sh
@@ -97,7 +147,7 @@ Preview Web 构建时需要同时提供该环境的 `NUXT_PUBLIC_CLERK_PUBLISHAB
    ```
 
 4. 两端启用 `ENABLE_REAL_VIDEO_GENERATION=true`、`GENERATION_TEST_ONLY=true`，保持 Pro 禁用。Web 的并发上限设为 `1`，每日预算及两端单次上限均设为 `210000`。确认 `GET /api/video/access?template=night-walk` 对测试账户返回 `enabled: true`。
-5. 在 `/templates/night-walk` 选择授权照片并点击一次 **Generate test video**。记录地址中 `creation` 参数的 Task ID。若响应中断，只查询原任务或在同一标签重试原键。若状态转为 Awaiting review，按原记录复核。取得结果后在 `/my-creations` 刷新、播放、拖动进度并下载 MP4，记录 HTTP 206、下载字节数和文件可播放情况。
+5. 在 `/templates/night-walk` 选择授权照片，点击 **Upload image** 并核对报价，再点击一次 **Test generation**。记录地址中 `creation` 参数的 Task ID。若响应中断，只查询原任务或在同一标签重试原键。若状态转为 Awaiting review，按原记录复核。取得结果后在 `/my-creations` 刷新、播放、拖动进度并下载 MP4，记录 HTTP 206、下载字节数和文件可播放情况。
 6. 在 Preview D1 以该 Task ID 执行下方只读查询，将结果存入工单。取得该 fal Request ID 的可信账单明细后，填写实际金额、币种、来源和核实时间。关闭两端真实提交开关，保留查询凭证直至当前任务结束。
 
    ```sql

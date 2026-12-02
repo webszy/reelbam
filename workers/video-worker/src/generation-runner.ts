@@ -1,16 +1,15 @@
-import { createDatabase } from '../../../packages/data/src/client.ts'
-import { handleVideoMessage, type VideoEngineDeps } from '../../../packages/data/src/video/engine.ts'
-import { DEFAULT_LIMITS, MOCK_FIXTURE_ID } from '../../../packages/data/src/video/protocol.ts'
+import { createDatabase } from '@reelbam/data/client'
+import { handleVideoMessage, type VideoEngineDeps } from '@reelbam/data/video/engine'
+import { DEFAULT_LIMITS } from '@reelbam/data/video/protocol'
 import { parseVideoWorkerEnvironment, type VideoWorkerEnv } from './bindings.ts'
-import { localMockRegistries } from './catalog.ts'
-import { MOCK_FIXTURE_BYTES, MOCK_FIXTURE_SHA256 } from './fixture.ts'
+import { localEngineFixture } from './catalog.ts'
 import { r2ObjectStore } from './storage.ts'
-import { generationCatalog } from '../../../packages/video-core/src/catalog.ts'
-import { authorizedTester, generationBudget } from '../../../packages/video-core/src/test-access.ts'
-import { estimateSnapshotCost } from '../../../packages/video-core/src/pricing.ts'
-import { ownedInputImage } from '../../../packages/data/src/video/images.ts'
+import { generationCatalog } from '@reelbam/video-core/catalog'
+import { authorizedTester, generationBudget } from '@reelbam/video-core/test-access'
+import { estimateSnapshotCost } from '@reelbam/video-core/pricing'
+import { ownedInputImage } from '@reelbam/data/video/images'
 import { inputUrlResolver, signingReady } from './input-media.ts'
-import { ProviderError } from '../../../packages/video-core/src/provider.ts'
+import { ProviderError } from '@reelbam/video-core/provider'
 
 export function canSubmit(env: VideoWorkerEnv, userId: string, providerModelId: string, catalog = generationCatalog(env, env)) {
   const route = catalog.models.providerModel(providerModelId)
@@ -22,8 +21,9 @@ export function canSubmit(env: VideoWorkerEnv, userId: string, providerModelId: 
 export function engineDeps(env: VideoWorkerEnv): VideoEngineDeps {
   const environment = parseVideoWorkerEnvironment(env.APP_ENVIRONMENT)
   const database = createDatabase(env.DB)
-  const mock = environment !== 'production' && localMockRegistries(environment, { nowMs: Date.now }).providers.get('mock-local', 'mock-v1')
-  const catalog = generationCatalog(env, env, mock ? [mock] : [])
+  // Wrangler replaces NODE_ENV at bundle time. Runtime environment validation also applies to local builds.
+  const local = process.env.NODE_ENV !== 'production' && environment !== 'production' ? localEngineFixture(environment) : null
+  const catalog = generationCatalog(env, env, local ? [local.adapter] : [])
   return {
     database,
     providers: catalog.providers,
@@ -45,7 +45,7 @@ export function engineDeps(env: VideoWorkerEnv): VideoEngineDeps {
     clock: { nowMs: () => Date.now() },
     workerId: 'reelbam-video-worker',
     environment,
-    fixture: { fixtureId: MOCK_FIXTURE_ID, bytes: MOCK_FIXTURE_BYTES, contentType: 'video/mp4', contentHash: MOCK_FIXTURE_SHA256 },
+    ...(local ? { fixture: local.fixture } : {}),
   }
 }
 

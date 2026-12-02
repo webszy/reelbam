@@ -1,7 +1,7 @@
 import { toWebHandler } from 'h3'
 import cloudflare from 'nitropack/presets/cloudflare/runtime/cloudflare-module'
 import { useNitroApp } from 'nitropack/runtime'
-import { MAX_IMAGE_BYTES } from '../../packages/data/src/video/images.ts'
+import { MAX_IMAGE_BYTES } from '@reelbam/data/video/images'
 
 const tooLarge = () => Response.json({ statusMessage: 'Image exceeds the upload limit' }, {
   status: 413, headers: { 'cache-control': 'no-store' },

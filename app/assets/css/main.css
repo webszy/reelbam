@@ -22,11 +22,6 @@ main.container { padding-block: 56px; min-height: 65vh; }
 .site-footer { border-top: 1px solid #e2e8f0; font-size: 14px; } .auth-page { max-width: 440px; margin: 24px auto; } .notice { padding: 16px; border-radius: 8px; background: #eff6ff; color: #334155; }
 .error { color: #b91c1c; } .table-wrap { overflow-x: auto; } table { width: 100%; border-collapse: collapse; font-size: 14px; } th, td { padding: 14px 10px; text-align: left; border-bottom: 1px solid #e2e8f0; } .muted { color: #64748b; } .stack > * + * { margin-top: 24px; }
 .site-shell :focus-visible { outline: 2px solid #2563eb; outline-offset: 4px; }
-.revolver-landing { position: relative; min-height: 100vh; min-height: 100dvh; background: #fff; color: #0c0a08; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
-.landing-nav { position: absolute; inset: 0 0 auto 0; z-index: 50; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 20px clamp(20px, 4vw, 40px); pointer-events: none; }
-.landing-links { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; pointer-events: none; }
-.landing-links a, .landing-auth { pointer-events: auto; text-decoration: none; color: #3f3a34; font-size: 14px; }
-.landing-links a.router-link-exact-active { color: #0c0a08; }
 html:has(.template-library, .pricing-page) { scrollbar-gutter: stable; }
 .site-shell:has(.template-library) {
   min-height: 100svh;

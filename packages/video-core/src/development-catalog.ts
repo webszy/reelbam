@@ -15,14 +15,16 @@ const text = {
   optionalParameters: { aspectRatios: ['9:16'] },
 }
 
+const localModelId = 'mock-motion'
+
 /** Simulated capabilities only. The output fixture remains approximately 1 s. */
-export const LOCAL_MOCK_MODEL: LogicalModel = frozenCopy({
-  id: 'mock-motion', revision: 2, name: 'Mock Motion', capabilities: [text],
+export const LOCAL_MOCK_MODEL: LogicalModel = /* @__PURE__ */ frozenCopy({
+  id: localModelId, revision: 2, name: 'Mock Motion', capabilities: [text],
 })
 
-export const LOCAL_MOCK_ROUTE: ProviderRoute = frozenCopy({
-  routeId: 'mock-motion-local', revision: 2, modelId: LOCAL_MOCK_MODEL.id,
-  providerId: 'mock-local', providerModelId: 'mock-motion', adapterVersion: 'mock-v1',
+export const LOCAL_MOCK_ROUTE: ProviderRoute = /* @__PURE__ */ frozenCopy({
+  routeId: 'mock-motion-local', revision: 2, modelId: localModelId,
+  providerId: 'mock-local', providerModelId: localModelId, adapterVersion: 'mock-v1',
   enabled: true, priority: 1, simulation: true, capabilityConstraints: [text],
 })
 

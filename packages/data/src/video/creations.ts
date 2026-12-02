@@ -39,10 +39,15 @@ function failure(code: string | null): [Creation['errorCategory'], string] {
 
 type CreationRow = Awaited<ReturnType<typeof creationQuery>>[number]
 
-async function outputMissing(database: Database, row: CreationRow, source?: VideoReadBucket | 'recorded') {
+async function outputMissing(database: Database, row: CreationRow, source?: VideoReadBucket, listRead = false) {
   if (!row.asset || !row.key || !row.size || !row.hash || !source) return true
-  if (source === 'recorded') return row.outputUnavailable === true
-  const missing = !await verifiedOutputHead(source, { key: row.key, size: row.size, hash: row.hash })
+  let missing: boolean
+  try { missing = !await verifiedOutputHead(source, { key: row.key, size: row.size, hash: row.hash }) }
+  catch (error) {
+    // Fail closed for this card. An interrupted HEAD is not evidence for changing the durable flag.
+    if (listRead) return true
+    throw error
+  }
   if (row.outputUnavailable !== missing) {
     await database.update(videoAssets).set({ outputUnavailable: missing }).where(and(
       eq(videoAssets.id, row.asset), eq(videoAssets.status, 'available'), eq(videoAssets.outputUnavailable, !missing)))
@@ -50,7 +55,7 @@ async function outputMissing(database: Database, row: CreationRow, source?: Vide
   return missing
 }
 
-async function publicCreation(database: Database, row: CreationRow, source?: VideoReadBucket | 'recorded'): Promise<Creation> {
+async function publicCreation(database: Database, row: CreationRow, source?: VideoReadBucket, listRead = false): Promise<Creation> {
   let status: Creation['status']
   switch (row.status) {
     case 'submitting': status = 'queued'; break
@@ -59,7 +64,7 @@ async function publicCreation(database: Database, row: CreationRow, source?: Vid
     case 'storing': status = 'saving'; break
     default: status = row.status
   }
-  const missing = status === 'succeeded' && await outputMissing(database, row, source)
+  const missing = status === 'succeeded' && await outputMissing(database, row, source, listRead)
   if (missing) status = 'needs_review'
   let message: string | null = null
   let errorCategory: Creation['errorCategory'] = null
@@ -92,8 +97,7 @@ export async function listCreations(database: Database, userId: string, before?:
     before && date ? or(lt(g.createdAt, date), and(eq(g.createdAt, date), lt(g.id, before.id))) : undefined))
     .orderBy(desc(g.createdAt), desc(g.id)).limit(21)
   const last = rows[19]
-  const source = filter === 'in-progress' ? 'recorded' : bucket
-  const items = await Promise.all(rows.slice(0, 20).map(row => publicCreation(database, row, source)))
+  const items = await Promise.all(rows.slice(0, 20).map(row => publicCreation(database, row, bucket, true)))
   return { items: items.filter(item => matchesCreationFilter(item.status, filter)), next: rows.length > 20 && last ? `${last.createdAt.getTime()}.${last.id}` : null }
 }
 

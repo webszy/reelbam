@@ -32,7 +32,7 @@ const TRANSITIONS: Readonly<Record<InternalGenerationStatus, Partial<Record<Gene
   },
   needs_review: {
     recovered_accepted: 'processing', recovery_confirmed_absent: 'failed',
-    recovery_unavailable: 'needs_review', provider_completed: 'storing', provider_failed: 'failed',
+    recovery_unavailable: 'needs_review', provider_completed: 'storing', provider_failed: 'failed', storage_irrecoverable: 'failed',
   },
   succeeded: {},
   failed: {},

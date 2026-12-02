@@ -17,6 +17,18 @@ importers:
       '@nuxt/ui':
         specifier: 4.10.0
         version: 4.10.0(2eaa956ccd9f5b7cb9bfea452297be25)
+      '@reelbam/data':
+        specifier: workspace:*
+        version: link:packages/data
+      '@reelbam/template-core':
+        specifier: workspace:*
+        version: link:packages/template-core
+      '@reelbam/video-contracts':
+        specifier: workspace:*
+        version: link:packages/video-contracts
+      '@reelbam/video-core':
+        specifier: workspace:*
+        version: link:packages/video-core
       drizzle-orm:
         specifier: 0.45.2
         version: 0.45.2
@@ -72,6 +84,9 @@ importers:
       '@reelbam/video-contracts':
         specifier: workspace:*
         version: link:../video-contracts
+      '@reelbam/video-core':
+        specifier: workspace:*
+        version: link:../video-core
       drizzle-orm:
         specifier: 0.45.2
         version: 0.45.2

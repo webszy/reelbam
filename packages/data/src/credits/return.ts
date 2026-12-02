@@ -600,6 +600,10 @@ function failureStatusStatement(database: Database, plan: PreparedReturn) {
            or (${videoGenerations.status} = 'storing' and ${plan.event} = 'storage_irrecoverable')
            or (${videoGenerations.status} = 'needs_review' and ${plan.event} = 'recovery_confirmed_absent')
            or (${videoGenerations.status} = 'needs_review' and ${plan.event} = 'provider_failed')
+           or (${videoGenerations.status} = 'needs_review' and ${plan.event} = 'storage_irrecoverable'
+             and exists (select 1 from video_attempts a where a.id = ${plan.attemptId}
+               and json_extract(a.recovery_metadata,'$.reviews[#-1].action') = 'resolve-output-lost'
+               and (provider_phase='COMPLETED' or json_extract(a.recovery_metadata,'$.storageStartedAtMs') is not null)))
          )
          and (
            ${videoGenerations.status} = 'queued'

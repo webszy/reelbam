@@ -1,10 +1,11 @@
+import { testAvailable } from '../../../services/video/access'
 import { getRequestWebStream } from 'h3'
-import { ImageError, readImageBody, saveImage } from '../../../../packages/data/src/video/images'
-import { resolveImageLimits } from '../../../../packages/video-core/src/input-image'
-import { generationCatalog } from '../../../../packages/video-core/src/catalog'
+import { ImageError, readImageBody, saveImage } from '@reelbam/data/video/images'
+import { resolveImageLimits } from '@reelbam/video-core/input-image'
+import { generationCatalog } from '@reelbam/video-core/catalog'
 import { getPrivateTemplateConfig } from '../../../templates/private'
 import { getDatabase } from '../../../database/client'
-import { requireSameOrigin, testAvailable, videoUser, webVideoEnv } from '../../../utils/video-access'
+import { requireSameOrigin, videoUser, webVideoEnv } from '../../../utils/video-access'
 
 export default defineEventHandler(async (event) => {
   requireSameOrigin(event)

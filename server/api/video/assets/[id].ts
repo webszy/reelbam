@@ -1,7 +1,7 @@
 import { getRequestHeaders, sendWebResponse } from 'h3'
-import { ownedOutput, outputResponse } from '../../../../packages/data/src/video/creations'
-import { isImageAssetId } from '../../../../packages/video-core/src/input-image'
-import { deleteOwnedImage, inputPhotoResponse } from '../../../../packages/data/src/video/images'
+import { ownedOutput, outputResponse } from '@reelbam/data/video/creations'
+import { isImageAssetId } from '@reelbam/video-core/input-image'
+import { deleteOwnedImage, inputPhotoResponse } from '@reelbam/data/video/images'
 import { getDatabase } from '../../../database/client'
 import { requireSameOrigin, videoUser, webVideoEnv } from '../../../utils/video-access'
 
