@@ -53,10 +53,10 @@ const formatsLabel = computed(() => {
   const shortNames = props.supportedMimeTypes.map((mime) => {
     if (mime === 'image/jpeg') return 'JPG'
     if (mime === 'image/png') return 'PNG'
-    if (mime === 'image/webp') return 'WEBP'
+    if (mime === 'image/webp') return 'WebP'
     return mime.replace('image/', '').toUpperCase()
   })
-  return shortNames.join(', ')
+  return new Intl.ListFormat('en', { type: 'disjunction' }).format(shortNames)
 })
 
 const resolvedUploadState = computed<ImageUploadState>(() => {

@@ -10,7 +10,7 @@ const require = createRequire(realpathSync(join(root, 'node_modules/wrangler/pac
 const { build } = require('esbuild')
 export const { Miniflare } = require('miniflare')
 
-export async function runtimeOptions(directory, { withApp = false } = {}) {
+export async function runtimeOptions(directory, { withApp = false, localWebEntry = false } = {}) {
   const bundle = await build({ entryPoints: [join(root, 'workers/video-worker/src/index.ts')],
     bundle: true, format: 'esm', platform: 'browser', target: 'es2022', external: ['node:crypto', 'node:zlib'],
     write: false, tsconfig: join(root, 'tsconfig.video.json') })
@@ -19,7 +19,7 @@ export async function runtimeOptions(directory, { withApp = false } = {}) {
   const web = { ...shared, name: 'web', script: 'export default { fetch() { return new Response("local only") } }',
     queueProducers: { VIDEO_QUEUE: 'reelbam-video-jobs' } }
   if (withApp) {
-    const app = await build({ entryPoints: [join(root, '.output/server/index.mjs')], bundle: true, format: 'esm',
+    const app = await build({ entryPoints: [join(root, localWebEntry ? 'scripts/video-local-web.mjs' : '.output/server/index.mjs')], bundle: true, format: 'esm',
       platform: 'browser', target: 'es2022', external: ['node:*', 'cloudflare:*'], write: false })
     Object.assign(web, { script: app.outputFiles[0].text, serviceBindings: { VIDEO_ENGINE: 'video' },
       assets: { directory: join(root, '.output/public'), binding: 'ASSETS', routerConfig: { has_user_worker: true } },

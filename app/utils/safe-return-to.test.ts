@@ -17,8 +17,8 @@ const router = createRouter({
 })
 
 describe('Google sign-up recovery', () => {
-  const destination = '/templates/night-walk?source=gallery&tag=a%2Fb&tag=c#create'
-  const page = new URL('https://preview.example/templates/night-walk?source=gallery#/create/sso-callback')
+  const destination = '/templates/christmas-snow-effect?source=gallery&tag=a%2Fb&tag=c#create'
+  const page = new URL('https://preview.example/templates/christmas-snow-effect?source=gallery#/create/sso-callback')
 
   it('requires a dated challenge on an unfinished Google sign-up', () => {
     const google = { status: 'missing_requirements', verifications: { externalAccount: { strategy: 'oauth_google' } }, protectCheck: { expiresAt: 100 } }
@@ -65,7 +65,7 @@ describe('resolveSafeReturnTo', () => {
     for (const destination of [
       '/',
       '/templates',
-      '/templates/night-walk?source=gallery#create',
+      '/templates/christmas-snow-effect?source=gallery#create',
       '/demo_templates?template=soft-portrait',
       '/pricing?order=abc&filter=a%2Fb#credits',
     ]) {
@@ -108,9 +108,9 @@ describe('resolveSafeReturnTo', () => {
   })
 
   it('restores the business anchor even when the OAuth round trip drops the outer fragment and session storage is empty', async () => {
-    const destination = '/templates/night-walk?source=gallery&tag=a%2Fb&tag=c%20d#create'
+    const destination = '/templates/christmas-snow-effect?source=gallery&tag=a%2Fb&tag=c%20d#create'
     const completion = loginCompletionUrl('https://preview.example', destination)
-    const oauth = new URL('https://preview.example/templates/night-walk#/create/sso-callback')
+    const oauth = new URL('https://preview.example/templates/christmas-snow-effect#/create/sso-callback')
     const params = new URLSearchParams({ sign_in_force_redirect_url: completion.href })
     oauth.hash += '?' + params.toString()
     const returned = new URL(new URLSearchParams(oauth.hash.split('?')[1]).get('sign_in_force_redirect_url')!)
@@ -120,15 +120,15 @@ describe('resolveSafeReturnTo', () => {
 })
 
 describe('resolvePendingLoginDestination', () => {
-  const saved = '/templates/night-walk?source=gallery#create'
+  const saved = '/templates/christmas-snow-effect?source=gallery#create'
 
   it('keeps the original URL through Google callbacks and verification', async () => {
     for (const callback of [
-      '/templates/night-walk?source=gallery#/sso-callback',
-      '/templates/night-walk#/create/sso-callback',
-      '/templates/night-walk#/create/protect-check',
-      '/templates/night-walk?source=gallery',
-      '/templates/night-walk',
+      '/templates/christmas-snow-effect?source=gallery#/sso-callback',
+      '/templates/christmas-snow-effect#/create/sso-callback',
+      '/templates/christmas-snow-effect#/create/protect-check',
+      '/templates/christmas-snow-effect?source=gallery',
+      '/templates/christmas-snow-effect',
       saved,
     ]) {
       await router.push(callback)
@@ -156,7 +156,7 @@ describe('resolvePendingLoginDestination', () => {
   })
 
   it('discards a pending login when the user navigates elsewhere', async () => {
-    for (const page of ['/pricing#/sso-callback', '/templates/night-walk?source=other', '/templates/night-walk#about']) {
+    for (const page of ['/pricing#/sso-callback', '/templates/christmas-snow-effect?source=other', '/templates/christmas-snow-effect#about']) {
       await router.push(page)
       assert.equal(resolvePendingLoginDestination(saved, router), null)
     }

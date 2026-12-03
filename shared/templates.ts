@@ -1,6 +1,7 @@
 /** Public template catalog. Safe for the client, the list, and detail pages. No generation prompts. */
 import { SINGLE_GENERATION_PRODUCTS, type SingleGenerationKey } from './billing-catalog.ts'
-import { resolveRetail, STANDARD_TEST_RETAIL } from './video-retail.ts'
+import { STANDARD_TEST_RETAIL } from './video-retail.ts'
+import type { TemplateHowItWorksStep } from './single-image-template'
 import type { RetailPrice } from '@reelbam/video-contracts'
 
 export type TemplateStatus = 'draft' | 'published' | 'archived' | 'preview'
@@ -29,6 +30,9 @@ export interface PublicTemplate {
   id: string
   slug: string
   title: string
+  shortName?: string
+  uploadTitle?: string
+  howItWorks?: readonly TemplateHowItWorksStep[]
   description: string
   category: string
   tags: readonly string[]
@@ -60,12 +64,6 @@ export interface TemplateWheelTheme {
   sheenBlend: string
 }
 
-/** ffprobe format.duration on 2026-10-31 for every file in public/assets/templates. */
-const DEMO_PREVIEW_DURATION_SECONDS = 6.041667
-const DEMO_PREVIEW_UPLOAD_DATE = '2026-10-31'
-const nightWalkOverride = { creditCost: 13, singlePriceCents: 199 }
-const nightWalkRetail = resolveRetail(STANDARD_TEST_RETAIL, nightWalkOverride)
-
 function demoPoster(asset: string) {
   const posterUrl = `/assets/templates/${asset}/poster.jpg`
   return {
@@ -78,24 +76,29 @@ function demoPoster(asset: string) {
 
 export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
   {
-    id: 'tmpl_01_night_walk',
-    slug: 'night-walk',
-    pricing: { revision: 2, creditCost: nightWalkRetail.creditCost, retail: { override: nightWalkOverride, resolved: nightWalkRetail },
-      singleGeneration: { enabled: true, productKey: 'generation_199' } },
-    title: 'Night Walk',
-    description: 'A quiet neon street, wet pavement, and a slow walk into the lights.',
-    category: 'Cinematic',
-    tags: ['night', 'street', 'cinematic'],
-    ...demoPoster('night-walk'),
-    previewVideoUrl: '/assets/templates/night-walk/preview.mp4',
-    previewDurationSeconds: DEMO_PREVIEW_DURATION_SECONDS,
-    previewUploadDate: DEMO_PREVIEW_UPLOAD_DATE,
+    id: 'christmas-snow-effect',
+    slug: 'christmas-snow-effect',
+    title: 'AI Christmas Snow Effect',
+    shortName: 'Christmas Snow Effect',
+    description: 'Turn your photo into a magical Christmas video with falling snow, warm festive lights, and cinematic motion.',
+    category: 'Christmas',
+    tags: ['Christmas', 'Snow', 'Winter', 'Holiday'],
+    uploadTitle: 'Upload Your Photo',
+    howItWorks: [
+      { title: 'Upload your photo.', body: 'Choose a clear photo with the subject in focus.' },
+      { title: 'Generate your Christmas video.', body: 'Authorized testers can confirm the Credits shown and start the five-second animation.' },
+      { title: 'Preview and download your creation.', body: 'Open My Creations to play the video and save the MP4.' },
+    ],
+    posterUrl: '/assets/templates/christmas-snow-effect/poster.jpg',
+    posterWidth: 720, posterHeight: 1280,
+    previewVideoUrl: null,
     generationOptions: { duration: 5, aspectRatio: 'Source framing', resolution: 'Native output' },
-    seoTitle: 'Night Walk AI Video Template',
-    seoDescription: 'Explore the Night Walk video template. Watch a six-second neon street scene and try a photo in the single-image generator.',
+    pricing: { revision: 1, creditCost: STANDARD_TEST_RETAIL.creditCost,
+      retail: { override: {}, resolved: STANDARD_TEST_RETAIL }, singleGeneration: { enabled: true, productKey: 'generation_199' } },
+    seoTitle: 'AI Christmas Snow Effect Video Generator | ReelBam',
+    seoDescription: "Turn your photos into magical Christmas videos with AI. Add falling snow, warm holiday lights, and cinematic motion with ReelBam's Christmas Snow Effect.",
     featured: true,
-    publishedAt: '2026-10-12T00:00:00.000Z',
-    status: 'preview',
+    status: 'published',
   },
   {
     id: 'cinematic-portrait',
@@ -117,7 +120,7 @@ export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
 ]
 
 export const TEMPLATE_WHEEL_THEMES: Readonly<Record<string, TemplateWheelTheme>> = {
-  tmpl_01_night_walk: {
+  'christmas-snow-effect': {
     backBg: 'linear-gradient(165deg,#0b1020,#1a2340)',
     backInk: '#dce7ff',
     sheenHue: 'rgba(180,210,255,0.42)',
@@ -137,11 +140,8 @@ export function listFeaturedTemplates() {
   return listShowcaseTemplates().filter(template => template.featured)
 }
 
-export type ShowcaseTemplate = PublicTemplate & { previewVideoUrl: string }
-
-export function listShowcaseTemplates(): ShowcaseTemplate[] {
-  return DEMO_TEMPLATES.filter((template): template is ShowcaseTemplate =>
-    Boolean(template.previewVideoUrl) && (template.status === 'preview' || isPublishedTemplate(template)))
+export function listShowcaseTemplates(): PublicTemplate[] {
+  return DEMO_TEMPLATES.filter(template => isPublishedTemplate(template) || (template.status === 'preview' && !!template.previewVideoUrl))
 }
 
 export function getTemplateBySlug(slug: string): PublicTemplate | undefined {

@@ -15,7 +15,11 @@ Cinematic Portrait v1 是一个配置示例。它把一张用户图片交给一�
 | 9. 质量测试 | 从 ReelBam 下载成片，以 `ffprobe` 测量真实尺寸、宽高比、时长、编码和音轨。对照输入，逐项观看身份和服装、脸部形变、眨眼与呼吸、背景、照明及闪烁。记录具体时间点，分别给出工程、画质和商业发布结论。[报告字段与取证方法](CINEMATIC_PORTRAIT_SMOKE.md#对账和媒体验收) |
 | 10. 测试与发布 | 开始使用 `status: 'preview'`、`featured: false`，在隔离的 Preview 配置测试账户、预算和两端开关。QA 时验证访客、跨用户和超限请求均被服务端拒绝。正式发布需单独验收和批准，再变更 `status` 与发布日。当前服务端生成入口仍要求测试账户，支付另有开关。[服务端权限](../server/utils/video-access.ts) · [预订与预算](../packages/data/src/video/admission.ts) |
 | 11. SEO | 每页设置单一搜索意图、独立 `seoTitle`、`seoDescription`、H1、海报和 FAQ。核对 canonical `/templates/{slug}`。Preview 页输出 `noindex, nofollow`，只将正式发布并批准索引的模板加入正式 sitemap。真实示例的 URL、缩略图、实测时长和日期齐备才输出 `VideoObject`。[页面元数据](../app/pages/templates/%5Bslug%5D.vue) · [结构化数据](../shared/template-seo.ts) |
-| 12. 首页素材 | 示例目录枚举具有 `previewVideoUrl` 的 Preview 或已发布模板，首页进一步筛选 `featured`。仅在批准公开示例后设置其 URL，在批准首页展示后才设置 `featured: true`。按需提供 `posterSrcset` 和 `TEMPLATE_WHEEL_THEMES[id]`，检查卡片直达正确模板及响应式海报的实际加载。[公开目录与精选筛选](../shared/templates.ts) · [首页影片](../app/utils/exhibition-films.ts) |
+| 12. 首页素材 | 目录枚举所有已发布模板，以及具有 `previewVideoUrl` 的 Preview 模板，首页进一步筛选 `featured`。仅在批准公开示例后设置其 URL，在批准首页展示后才设置 `featured: true`。按需提供 `posterSrcset` 和 `TEMPLATE_WHEEL_THEMES[id]`，检查卡片直达正确模板及响应式海报的实际加载。[公开目录与精选筛选](../shared/templates.ts) · [首页影片](../app/utils/exhibition-films.ts) |
+
+输入传输能力由私有 ProviderModel 声明。Kling Standard 的路由 revision 3 支持本地 `base64`，缺少声明的历史快照或 Pro 在此模式下会被拒绝。模板只接收 Asset ID。新增模板时用 HTTP fixture 对照两种输入的固定模型参数。[首次本地生成](LOCAL_REAL_VIDEO_GENERATION.md)
+
+圣诞模板使用 `christmas-snow-effect` 作为公开与私有 ID，`shortName` 供卡片使用。独立封面位于 `public/assets/templates/christmas-snow-effect/poster.jpg`。审核样片后将 MP4 放在同目录并填写第 8 项字段。
 
 本地可运行 `pnpm test:template`、`pnpm test:unit`、`pnpm test:video-engine`。在 `workers/video-worker/test/engine-roundtrip.test.mjs` 已有的模板参数表中加入新配置，令公开 API、请求映射、扣费、恢复和私有成片路径一并经过本地回归。带系统 Chrome 与 Playwright 的环境再运行 `pnpm test:video-browser`。[端到端用例](../workers/video-worker/test/engine-roundtrip.test.mjs)
 

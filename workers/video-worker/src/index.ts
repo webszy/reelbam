@@ -1,7 +1,7 @@
 import type { VideoQueueBatch, VideoWorkerEnv } from './bindings.ts'
 import { runScheduledMaintenance } from './maintenance.ts'
 import { consumeQueueBatch } from './queue.ts'
-import { canSubmit } from './generation-runner.ts'
+import { submissionTransport } from './generation-runner.ts'
 import { serveSignedInput } from './input-media.ts'
 
 export default {
@@ -15,8 +15,10 @@ export default {
     const url = new URL(request.url)
     if (url.pathname.startsWith('/api/video/input/')) return serveSignedInput(request, env)
     if (url.hostname === 'video.internal' && request.method === 'GET' && url.pathname.startsWith('/ready/')) {
-      const ready = canSubmit(env, request.headers.get('x-reelbam-user') ?? '', url.pathname.slice(7))
-      return new Response(null, { status: ready ? 204 : 503, headers: { 'cache-control': 'no-store' } })
+      const ready = submissionTransport(env, request.headers.get('x-reelbam-user') ?? '', url.pathname.slice(7))
+      const headers = new Headers({ 'cache-control': 'no-store' })
+      if (ready) headers.set('x-reelbam-input-max-bytes', String(ready.maxBytes))
+      return new Response(null, { status: ready ? 204 : 503, headers })
     }
     return new Response(null, { status: 404 })
   },

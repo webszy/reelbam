@@ -6,6 +6,8 @@ import test from 'node:test'
 import { eq } from 'drizzle-orm'
 import { insertGrant, insertGrantTransaction, insertUser, openLedgerDatabase } from './ledger-harness.ts'
 import { getAvailableCredits } from '../src/credits/spendable.ts'
+import { submitTemplate } from '../../../server/services/video/submit-template.ts'
+import { DEMO_TEMPLATES } from '../../../shared/templates.ts'
 import { createGeneration } from '../../../server/services/video/create-generation.ts'
 import { resolvePublicTemplateGeneration, type ServerTemplateCatalog } from '../../../server/templates/engine.ts'
 import { deleteOwnedImage, expireImages, imageType, MAX_IMAGE_BYTES, ownedInputImage, readImageBody, saveImage } from '../src/video/images.ts'
@@ -16,7 +18,7 @@ import { applyReview, inspectReview } from '../src/video/review.ts'
 import { cleanupTerminalObjects } from '../src/video/cleanup.ts'
 import { OutputPersistenceError, outputMetadata, type StoredVideoObject } from '../src/video/output.ts'
 import { videoAssets, videoGenerations } from '../src/schema/video.ts'
-import { falModelRegistry, STANDARD_I2V } from '../../video-core/src/fal-catalog.ts'
+import { falModelRegistry, PRO_I2V, STANDARD_I2V } from '../../video-core/src/fal-catalog.ts'
 import { ModelRegistry } from '../../video-core/src/model-registry.ts'
 import { resolveImageLimits } from '../../video-core/src/input-image.ts'
 import { estimateSnapshotCost } from '../../video-core/src/pricing.ts'
@@ -25,7 +27,7 @@ import { imageMetadata } from '../src/video/image-metadata.ts'
 import { engineDeps } from '../../../workers/video-worker/src/generation-runner.ts'
 import { ProviderRegistry } from '../../video-core/src/providers/registry.ts'
 import { FalProviderAdapter } from '../../video-core/src/providers/fal.ts'
-import { inputUrlResolver, serveSignedInput, signInput } from '../../../workers/video-worker/src/input-media.ts'
+import { base64InputResolver, inputTransport, inputUrlResolver, serveSignedInput, signInput } from '../../../workers/video-worker/src/input-media.ts'
 import { pngFixture } from '../../../tests/fixtures/input-image.ts'
 import type { VideoWorkerEnv } from '../../../workers/video-worker/src/bindings.ts'
 
@@ -67,13 +69,14 @@ async function world(t: { after(fn: () => void): void }, responses: Response[] =
     return responses.shift()!
   } })])
   function command(userId: string, key: string, imageAssetId: string, dailyMicros = 210000, maxConcurrent = 1, catalog?: ServerTemplateCatalog) {
-    const result = resolvePublicTemplateGeneration({ slug: 'night-walk', userInputs: { imageAssetId }, environment: 'test',
+    const template = (catalog?.publicTemplates ?? DEMO_TEMPLATES)[0]!
+    const result = resolvePublicTemplateGeneration({ slug: template.slug, userInputs: { imageAssetId }, environment: 'test',
       modelRegistry: models, providerRegistry: providers, allowPreview: true,
       owner: { userId, image: { id: imageAssetId, userId, width: 320, height: 320, contentType: 'image/png', byteSize: photo.length } } }, catalog)
     return { userId, idempotencyKey: key, input: result.generationInput, quote: result.creditQuote,
       nowMs: now.getTime(), deadlineAtMs: now.getTime() + 3600_000,
-      template: { templateId: result.templateSnapshot.templateId, templateSlug: 'night-walk', templateTitle: 'Night Walk',
-        templateVersion: 2, routeSnapshot: result.routeSnapshot, estimatedCostMicros: result.estimatedCostMicros!,
+      template: { templateId: result.templateSnapshot.templateId, templateSlug: template.slug, templateTitle: template.title,
+        templateVersion: result.templateSnapshot.templateVersion, routeSnapshot: result.routeSnapshot, estimatedCostMicros: result.estimatedCostMicros!,
         singlePriceCents: 199, retailCurrency: 'USD',
         budget: { dailyMicros, maxConcurrent, maxTaskMicros: 210000 } } }
   }
@@ -85,6 +88,47 @@ async function world(t: { after(fn: () => void): void }, responses: Response[] =
     } }
   return { db, handle, images, env, models, providers, command, deps, calls, payloads, objects }
 }
+
+test('development inline transport requires a capable model, honors the raw limit and needs no signing secrets', async t => {
+  const w = await world(t)
+  const { DB, VIDEO_BUCKET, VIDEO_QUEUE } = w.env
+  const env = { DB, VIDEO_BUCKET, VIDEO_QUEUE, APP_ENVIRONMENT: 'development', VIDEO_INPUT_TRANSPORT: 'base64' }
+  const execution = w.models.providerModel(STANDARD_I2V)!.execution!
+  assert.deepEqual(inputTransport(env, execution), { mode: 'base64', maxBytes: 5242880 })
+  assert.equal(inputTransport({ ...env, APP_ENVIRONMENT: 'production' }, execution), null)
+  const historical = { ...execution }
+  delete historical.supportsBase64Image
+  assert.equal(inputTransport(env, historical), null)
+  assert.equal(inputTransport(env, w.models.providerModel(PRO_I2V)?.execution), null)
+  for (const invalid of ['0', '-1', '0.5', '', '5242881']) assert.equal(inputTransport({ ...env, VIDEO_INPUT_BASE64_MAX_BYTES: invalid }, execution), null)
+  assert.deepEqual(inputTransport({ ...w.env, VIDEO_INPUT_TRANSPORT: 'signed_url' }, execution), { mode: 'signed_url', maxBytes: MAX_IMAGE_BYTES })
+  for (const [mime, bytes] of [
+    ['image/jpeg', readFileSync(new URL('../../../public/assets/templates/christmas-snow-effect/poster.jpg', import.meta.url))],
+    ['image/webp', readFileSync(new URL('../../../public/exhibition/soft-portrait-still.webp', import.meta.url))],
+    ['image/png', photo],
+  ] as const) {
+    const { assetId } = await saveImage(w.db, { async put(key, bytes) { w.objects.set(key, bytes) }, async delete() {} }, 'alpha', bytes, mime, now)
+    const image = await ownedInputImage(w.db, env.VIDEO_BUCKET, 'alpha', assetId, { forDispatch: true })
+    assert.ok(image)
+    const resolver = base64InputResolver(env, image, bytes.length)
+    const encoded = await resolver.resolveForProvider(assetId)
+    const prefix = `data:${mime};base64,`
+    assert.ok(encoded.startsWith(prefix) && Buffer.from(encoded.slice(prefix.length), 'base64').equals(bytes))
+    await assert.rejects(resolver.resolveForProvider(w.images[1]!))
+    await assert.rejects(base64InputResolver(env, { ...image, userId: 'beta' }, bytes.length).resolveForProvider(assetId))
+    await assert.rejects(base64InputResolver(env, image, bytes.length - 1).resolveForProvider(assetId))
+    await assert.rejects(base64InputResolver(env, { ...image, byteSize: 0 }, bytes.length).resolveForProvider(assetId))
+    await assert.rejects(base64InputResolver(env, { ...image, contentType: 'text/plain' }, bytes.length).resolveForProvider(assetId))
+    const oversized = { ...env, VIDEO_BUCKET: { ...VIDEO_BUCKET, async get() {
+      return { size: bytes.length, body: new Blob([bytes, new Uint8Array(1)]).stream() }
+    } } }
+    await assert.rejects(base64InputResolver(oversized, image, bytes.length).resolveForProvider(assetId), /image_too_large/)
+    w.objects.set(`private/inputs/${assetId}`, Buffer.alloc(bytes.length))
+    await assert.rejects(resolver.resolveForProvider(assetId))
+    w.objects.delete(`private/inputs/${assetId}`)
+    await assert.rejects(resolver.resolveForProvider(assetId))
+  }
+})
 
 test('competing owners reserve the last global budget atomically; retries, private history and price snapshots use the original booking', async (t) => {
   const w = await world(t)
@@ -121,6 +165,25 @@ test('competing owners reserve the last global budget atomically; retries, priva
   assert.deepEqual(mismatch, { ok: false, reason: 'idempotency_conflict' })
   assert.deepEqual(await createGeneration(w.db, w.command(command.userId, 'another-key', w.images[1 - i]!), deps), { ok: false, reason: 'asset_not_owned' })
   assert.deepEqual(await createGeneration(w.db, w.command(other.userId, 'new-key', w.images[1 - i]!, 1000000, 1), deps), { ok: false, reason: 'test_limit_reached' })
+})
+
+test('a retired template booking retains its identity and replays from the saved request', async (t) => {
+  const w = await world(t)
+  const old = { ...DEMO_TEMPLATES[0]!, id: 'tmpl_01_night_walk', slug: 'night-walk', title: 'Night Walk', status: 'preview' as const }
+  const definition = { ...listPrivateTemplateConfigs()[0]!, templateId: old.id, slug: old.slug,
+    templateVersion: 2, prompt: 'Archived fixture prompt.', privateParams: {} }
+  const assetId = w.images[0]!
+  const command = w.command('alpha', 'retired-request', assetId, 210000, 1, { publicTemplates: [old], privateConfigs: [definition] })
+  const created = await createGeneration(w.db, command, w)
+  assert.ok(created.ok)
+  const before = await readGeneration(w.db, created.generationId)
+  const replay = await submitTemplate(w.db, {}, 'alpha', command.idempotencyKey, { templateSlug: old.slug, imageAssetId: assetId }, undefined)
+  assert.deepEqual(replay, { id: created.generationId, replay: true })
+  assert.deepEqual(await readGeneration(w.db, replay.id), before)
+  const history = await getCreation(w.db, 'alpha', replay.id)
+  assert.equal(history?.title, old.title)
+  assert.equal(history?.templateSlug, old.slug)
+  assert.equal(await getAvailableCredits(w.db, 'alpha', now), 87)
 })
 
 test('creation filters and keyset pagination preserve same-time siblings, recovery and ledger evidence', async (t) => {
@@ -231,8 +294,8 @@ test('a ten-second private template books and submits its saved duration and par
 
 test('real PNG, JPEG and WebP dimensions are taken from the bytes; byte, pixel, template and model limits run before storage', async (t) => {
   const w = await world(t)
-  const jpeg = readFileSync(new URL('../../../public/assets/templates/night-walk/poster.jpg', import.meta.url))
-  const webp = readFileSync(new URL('../../../public/exhibition/night-walk-still.webp', import.meta.url))
+  const jpeg = readFileSync(new URL('../../../public/assets/templates/christmas-snow-effect/poster.jpg', import.meta.url))
+  const webp = readFileSync(new URL('../../../public/exhibition/soft-portrait-still.webp', import.meta.url))
   assert.deepEqual(imageMetadata(jpeg), { width: 720, height: 1280, contentType: 'image/jpeg', byteSize: jpeg.length })
   assert.equal(imageMetadata(webp)?.width, 320)
   assert.equal(imageMetadata(webp)?.contentType, 'image/webp')
@@ -262,6 +325,8 @@ test('previous uploads gain dimensions from matching original bytes; wrong-owner
   const id = w.images[0]!
   await w.db.update(videoAssets).set({ width: null, height: null }).where(eq(videoAssets.id, id))
   assert.equal(await ownedInputImage(w.db, w.env.VIDEO_BUCKET, 'beta', id, { bookingTime: now }), null)
+  await assert.rejects(ownedInputImage(w.db, {}, 'alpha', id, { bookingTime: now, maxBytes: photo.length - 1 }), /image_too_large/)
+  assert.equal(await ownedInputImage(w.db, {}, 'alpha', id, { forDispatch: true, maxBytes: photo.length - 1 }), null)
   const key = `private/inputs/${id}`
   const original = w.objects.get(key)!
   w.objects.set(key, original.slice(0, -1))
@@ -636,7 +701,7 @@ test('private image signatures are limited to the asset, task and expiry; media 
   assert.equal((await serveSignedInput(new Request(signed), w.env, new Date(now.getTime() + 7200_000))).status, 404)
   assert.equal(await ownedOutput(w.db, 'beta', w.images[0]!), undefined)
   const digest = createHash('sha256').update(photo).digest()
-  const asset = { key: 'test', size: photo.length, taskId: 'gen_12345', templateSlug: 'night-walk', hash: digest.toString('hex') }
+  const asset = { key: 'test', size: photo.length, taskId: 'gen_12345', templateSlug: 'christmas-snow-effect', hash: digest.toString('hex') }
   const fakeBucket = { async head() { return { size: photo.length, httpEtag: '"abc"', httpMetadata: { contentType: 'video/mp4' },
     checksums: { sha256: Uint8Array.from(digest).buffer } } }, async get(_key: string, options?: { range?: { offset: number, length: number } }) {
     const r = options?.range

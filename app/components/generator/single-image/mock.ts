@@ -35,9 +35,9 @@ export const MOCK_NEON_RAIN_WALK_TEMPLATE: SingleImageTemplateConfig = {
   description: 'Place yourself into a rain-slicked midnight city street lit by magenta and cyan neon reflections — generated from a single photo.',
   workflowId: 'wf_char_swap_neon_rain_v2',
   generationMode: 'reference-to-video',
-  previewVideoUrl: '/assets/templates/night-walk/preview.mp4',
-  previewPosterUrl: '/assets/templates/night-walk/poster.jpg',
-  previewPosterSrcset: '/exhibition/night-walk-still.webp 320w, /exhibition/night-walk.webp 480w, /assets/templates/night-walk/poster.jpg 720w',
+  previewVideoUrl: '/preview/neon-rain-walk/preview.mp4',
+  previewPosterUrl: '/preview/neon-rain-walk/poster.jpg',
+  previewPosterSrcset: '/preview/neon-rain-walk/still.webp 320w, /preview/neon-rain-walk/cover.webp 480w, /preview/neon-rain-walk/poster.jpg 720w',
   durationSeconds: 6,
   aspectRatio: '9:16',
   resolution: '720p HD',
@@ -74,7 +74,7 @@ export const MOCK_NEON_RAIN_WALK_PAGE_DATA: SingleImageTemplatePageData = {
     title: 'Neon Rain Walk — AI Character Video Generator',
     description: 'Upload one photo and step into a cinematic 9:16 neon rain street video on ReelBam. Generate with credits or a single one-time payment.',
     canonicalPath: '/templates/neon-rain-walk',
-    ogImage: '/assets/templates/night-walk/poster.jpg',
+    ogImage: '/preview/neon-rain-walk/poster.jpg',
   },
   examples: [
     {
@@ -83,8 +83,8 @@ export const MOCK_NEON_RAIN_WALK_PAGE_DATA: SingleImageTemplatePageData = {
       tag: 'Character Swap',
       originalImageUrl: '/preview/neon-rain-walk-sample.jpg',
       originalLabel: 'Original Photo',
-      generatedVideoUrl: '/assets/templates/night-walk/preview.mp4',
-      generatedPosterUrl: '/assets/templates/night-walk/poster.jpg',
+      generatedVideoUrl: '/preview/neon-rain-walk/preview.mp4',
+      generatedPosterUrl: '/preview/neon-rain-walk/poster.jpg',
       durationSeconds: 6,
       aspectRatio: '9:16',
     },
@@ -261,8 +261,8 @@ export const MOCK_FAILURE_NON_RETRYABLE: GenerationFailureDetail = {
 
 export const MOCK_COMPLETED_RESULT: GeneratedVideoResult = {
   generationId: 'preview_gen_neon_rain_01',
-  videoUrl: '/assets/templates/night-walk/preview.mp4',
-  posterUrl: '/assets/templates/night-walk/poster.jpg',
+  videoUrl: '/preview/neon-rain-walk/preview.mp4',
+  posterUrl: '/preview/neon-rain-walk/poster.jpg',
   downloadFilename: 'reelbam-neon-rain-walk-preview.mp4',
   durationSeconds: 6,
   aspectRatio: '9:16',

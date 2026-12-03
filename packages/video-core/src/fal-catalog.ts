@@ -24,16 +24,16 @@ export function falModelRegistry(proEnabled = false, falEnabled = true, mappers 
     const capability: Capability = { id: 'single-image', mode: 'image-to-video', prompt: 'required',
       durationSeconds: [5, 10], resolutions: ['model-default'], optionalParameters: {} }
     models.push({ id: modelId, name: `Kling 2.5 Turbo ${tier}`, revision: 1, capabilities: [capability] })
-    routes.push({ routeId: providerModelId, providerModelId, modelId, revision: 2, priority: 1, providerId: 'fal',
+    routes.push({ routeId: providerModelId, providerModelId, modelId, revision: tier === 'standard' ? 3 : 2, priority: 1, providerId: 'fal',
       adapterVersion: FAL_ADAPTER_VERSION, enabled: falEnabled && (tier === 'standard' || proEnabled),
       capabilityConstraints: [capability], execution: {
         endpointId, inputMapper: 'kling25-i2v-v1', outputMapper: 'fal-video-file-v1',
         generationDefaults: { durationSeconds: 5, resolution: 'model-default' },
-        ...(tier === 'standard' ? { imageLimits: { minSide: 300, minAspectRatio: 0.4, maxAspectRatio: 2.5,
+        ...(tier === 'standard' ? { supportsBase64Image: true as const, imageLimits: { minSide: 300, minAspectRatio: 0.4, maxAspectRatio: 2.5,
           maxBytes: 10_485_760 } } : {}),
         defaultParams: { negative_prompt: 'blur, distort, and low quality', cfg_scale: 0.5, enable_safety_checker: true },
         costRule: { version: '2026-12-02.v1', currency: 'USD', billingUnit: 'per_second', unitPriceMicros: rate,
-          source: `https://fal.ai/models/${endpointId}`, effectiveAt: '2026-12-02', verifiedAt: '2026-12-02' },
+          source: `https://fal.ai/models/${endpointId}`, effectiveAt: '2026-12-02', verifiedAt: tier === 'standard' ? '2026-12-03' : '2026-12-02' },
         defaultRetail: retail,
       } })
   }

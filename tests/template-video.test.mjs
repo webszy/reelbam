@@ -30,13 +30,13 @@ function page(request, { storage = new Map(), owner = 'tester', query = {}, addi
     onMounted: fn => mounts.push(fn), onBeforeUnmount: fn => unmounts.push(fn),
     sessionStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) },
   })
-  const form = scope.run(() => useTemplateVideo('night-walk'))
+  const form = scope.run(() => useTemplateVideo('christmas-snow-effect'))
   const extra = scope.run(() => additional?.(route))
   scope.run(() => mounts.forEach(mount => mount()))
   return { form, route, doc, win, extra, close() { unmounts.forEach(unmount => unmount()); scope.stop() } }
 }
 
-const result = (id, status = 'succeeded') => ({ id, status, templateSlug: 'night-walk', restoredCredits: null })
+const result = (id, status = 'succeeded') => ({ id, status, templateSlug: 'christmas-snow-effect', restoredCredits: null })
 
 test('upload precedes explicit creation; unconfirmed create survives refresh with the same asset and key', async (t) => {
   const storage = new Map(), creates = []
@@ -149,7 +149,7 @@ test('generation requires a recoverable key before the first debit, even across 
   }()
   let posts = 0
   const request = async (path, options) => {
-    if (path === '/api/video/access') return (await api(`${path}?template=night-walk`)).json()
+    if (path === '/api/video/access') return (await api(`${path}?template=christmas-snow-effect`)).json()
     if (path === '/api/video/assets') return { assetId }
     if (path === `/api/video/assets/${assetId}`) return
     if (path === '/api/video/generations') {
@@ -215,7 +215,7 @@ test('a confirmed empty lookup allows another photo when admission closes, while
   assert.equal(form.pending.value, pending)
   assert.equal(form.canDiscardPending.value, false)
   lookupFails = false
-  storage.delete('reelbam:video:tester:night-walk')
+  storage.delete('reelbam:video:tester:christmas-snow-effect')
   const write = sessionStorage.setItem
   sessionStorage.setItem = () => { throw new Error('Storage is read-only') }
   await form.start()
@@ -230,7 +230,7 @@ test('a confirmed empty lookup allows another photo when admission closes, while
   form.discardPending()
   assert.equal(form.inputLocked.value, false)
   assert.equal(form.pending.value, null)
-  assert.equal(storage.has('reelbam:video:tester:night-walk'), false)
+  assert.equal(storage.has('reelbam:video:tester:christmas-snow-effect'), false)
   form.selectImage(photo('b.png'))
   assert.equal(form.selected.value.name, 'b.png')
   assert.equal(submits, 1)

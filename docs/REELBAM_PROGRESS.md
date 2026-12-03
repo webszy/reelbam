@@ -1,5 +1,13 @@
 # ReelBam 项目进度
 
+## Phase 8.2 · 本地 Base64 视频生成 · 2026-12-03
+
+圣诞模板已在双 Worker、私有 R2 与本地 Queue 中通过 fal HTTP fixture 全流程。测试确认关闭新提交并重启后仍以原 Request ID 完成取回，重复投递只有一次上游提交。八组离线测试合计 576 次通过，生产与 Preview 构建、双 Worker dry-run 通过。首次真实生成状态为 **BLOCKED**：本地配置文件待填写，D1 当前无测试账户与可用测试 grant。真实提交 0 次。[首次手动生成指南](LOCAL_REAL_VIDEO_GENERATION.md) · [本次证据与完整改动清单](reviews/PHASE8_2_LOCAL_BASE64.md)
+
+## Phase 8.1 · 圣诞飘雪模板 · 2026-12-03
+
+首个正式模板 `christmas-snow-effect` 已接入现有单图生成器与 fal.ai Kling 2.5 Turbo Standard。首页、目录和 sitemap 收录新页面。Night Walk 测试路由直接返回 404。模板使用独立静态封面，真实样片待生成及展示审核。八组离线测试合计 571 次通过，生产和 Preview 构建、双 Worker Preview dry-run 通过。当前工作仅在本地。Phase 8.2 仍需另行授权真实推理，验证成片、成本与目标环境。[验收记录与改动文件](reviews/PHASE8_1_CHRISTMAS_SNOW_EFFECT.md)
+
 ## Step 7.5 工程基线 · 2026-12-02
 
 **ReelBam Video Generation Baseline v0.1 — Engineering Ready / Real Smoke Test Pending**

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { creationLabels, matchesCreationFilter, returnMessage, type Creation } from '~~/shared/creation'
+import { getTemplateBySlug } from '~~/shared/templates'
 import { trackCreation } from '~/utils/creation-analytics'
 
 const props = defineProps<{ id: string, initial?: Creation, detail?: boolean, playing?: string | null }>()
@@ -7,6 +8,10 @@ const emit = defineEmits<{ play: [id: string], update: [task: Creation] }>()
 const { task, taskError, check } = useCreationTask(() => props.detail || !props.initial || matchesCreationFilter(props.initial.status, 'in-progress') ? props.id : null,
   () => props.detail ? null : props.initial ?? null)
 const item = computed(() => task.value ?? (taskError.value ? null : props.initial))
+const templateAvailable = computed(() => {
+  const status = item.value && getTemplateBySlug(item.value.templateSlug)?.status
+  return status === 'published' || status === 'preview'
+})
 const video = useTemplateRef<HTMLVideoElement>('video')
 const measured = ref('')
 const mediaError = ref(false)
@@ -55,8 +60,8 @@ async function play() {
         <nav :aria-label="`${item.title} actions`">
           <NuxtLink v-if="!detail" :to="{ path: '/my-creations', query: { creation: id } }">View details</NuxtLink>
           <a v-if="item.videoUrl" :href="`${item.videoUrl}?download=1`" download @click="trackCreation('video_download_clicked', item.templateSlug, id)">Download video</a>
-          <NuxtLink v-if="detail" :to="{ path: `/templates/${item.templateSlug}`, query: { creation: id } }">Return to template</NuxtLink>
-          <NuxtLink v-if="!active" :to="`/templates/${item.templateSlug}`" @click="trackCreation('create_again_clicked', item.templateSlug, id)">Create again</NuxtLink>
+          <NuxtLink v-if="detail && templateAvailable" :to="{ path: `/templates/${item.templateSlug}`, query: { creation: id } }">Return to template</NuxtLink>
+          <NuxtLink v-if="!active && templateAvailable" :to="`/templates/${item.templateSlug}`" @click="trackCreation('create_again_clicked', item.templateSlug, id)">Create again</NuxtLink>
           <button v-if="detail && active" type="button" @click="check">Check existing task</button>
         </nav>
       </div>

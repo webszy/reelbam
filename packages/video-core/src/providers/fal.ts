@@ -34,7 +34,7 @@ function classify(status: number, body: Record<string, unknown>): ProviderErrorC
   if (status === 402 || /balance|exhausted_balance/.test(detail)) return 'provider_balance'
   if (status === 401 || status === 403) return 'authentication_error'
   if (status === 429) return 'rate_limited'
-  if (status === 400 || status === 422) return 'invalid_input'
+  if (status === 400 || status === 413 || status === 422) return 'invalid_input'
   return 'provider_unavailable'
 }
 
@@ -79,7 +79,8 @@ export class FalProviderAdapter implements ProviderAdapter {
     const { snapshot, assets } = input
     const config = snapshot.execution
     const reject = (code: ProviderErrorCode): SubmitResult => ({ kind: 'rejected', failure: { code, message: code } })
-    if (!this.readyForSubmission()) return reject('generation_disabled')
+    if (!this.options.enabled) return reject('generation_disabled')
+    if (!this.options.key?.trim()) return reject('authentication_error')
     if (!config) return reject('invalid_input')
     let body
     try {
@@ -95,7 +96,7 @@ export class FalProviderAdapter implements ProviderAdapter {
         'X-Fal-Request-Start-Timeout': '3600', 'x-app-fal-disable-fallback': 'true',
       } })
       if (!res.ok) {
-        if ([400, 401, 402, 403, 404, 422, 429].includes(res.status)) return reject(classify(res.status, await jsonRecord(res).catch(() => ({}))))
+        if ([400, 401, 402, 403, 404, 413, 422, 429].includes(res.status)) return reject(classify(res.status, await jsonRecord(res).catch(() => ({}))))
         return unknown('submission_unconfirmed')
       }
       const data = await jsonRecord(res)
@@ -160,9 +161,10 @@ export class FalProviderAdapter implements ProviderAdapter {
     catch { return failed('invalid_result') }
   }
 
-  async cancel(handle: { metadata: JsonObject }) {
-    if (handle.metadata.cancel_url) {
-      const response = await this.request(handle.metadata.cancel_url, { method: 'PUT' })
+  async cancel(handle: ProviderJobHandle) {
+    const cancelUrl = requestUrl(handle.metadata.cancel_url, handle.jobId, '/cancel')
+    if (cancelUrl) {
+      const response = await this.request(cancelUrl, { method: 'PUT' })
       if (response.status === 200 && (await jsonRecord(response)).status === 'OK') return { kind: 'confirmed' as const }
     }
     return { kind: 'unknown' as const }

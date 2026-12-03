@@ -36,6 +36,8 @@ export interface CostRule {
 
 export interface ProviderModelExecution {
   readonly endpointId: string
+  /** Absent on signed-URL-only execution snapshots. */
+  readonly supportsBase64Image?: true
   readonly inputMapper: string
   readonly outputMapper: string
   readonly defaultParams: JsonObject

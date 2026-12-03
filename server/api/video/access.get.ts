@@ -1,4 +1,4 @@
-import { testAvailable } from '../../services/video/access'
+import { readyInputLimit } from '../../services/video/access'
 import type { GenerationAccess } from '../../../shared/creation'
 import { authorizedTester, generationBudget } from '@reelbam/video-core/test-access'
 import { generationCatalog } from '@reelbam/video-core/catalog'
@@ -29,7 +29,7 @@ export default defineEventHandler(async (event): Promise<GenerationAccess> => {
   access.creditCost = execution ? templateRetail(template, execution.defaultRetail).creditCost : template.pricing.creditCost
   access.quoteTag = generationQuoteTag(template, access.creditCost)
   access.testCredits = await getAvailableCredits(db, user.id, now, true)
-  access.uploadAllowed = !!execution && await testAvailable(env, user.id, slug)
+  access.uploadAllowed = !!execution && !!await readyInputLimit(env, user.id, slug)
   if (!execution || !access.uploadAllowed) access.reason = 'model_unavailable'
   else if (access.testCredits < access.creditCost) access.reason = 'insufficient_credits'
   else if (!await hasBudget(db, { budget: generationBudget(env), estimatedCostMicros: estimateCost(execution.costRule,

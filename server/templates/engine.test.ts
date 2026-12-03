@@ -24,7 +24,7 @@ const userInputs = { imageAssetId: 'img_photo' }
 test('adapter preserves catalog publication status and original private prompts', () => {
   const registry = createServerTemplateRegistry()
   const definitions = registry.listDefinitions()
-  assert.deepEqual(definitions.map(item => item.slug).sort(), ['cinematic-portrait', 'night-walk'])
+  assert.deepEqual(definitions.map(item => item.slug).sort(), ['christmas-snow-effect', 'cinematic-portrait'])
   assert.equal(definitions.length, listPrivateTemplateConfigs().length)
   validateTemplateRegistry(definitions, context())
   for (const definition of definitions) {
@@ -78,7 +78,7 @@ test('adapter rejects missing and duplicate private configurations', () => {
   const configs = listPrivateTemplateConfigs()
   assert.throws(() => createServerTemplateRegistry({ privateConfigs: configs.slice(1) }), errorCode('invalid_template'))
   assert.throws(() => createServerTemplateRegistry({ privateConfigs: [...configs, configs[0]!] }), errorCode('invalid_template'))
-  assert.deepEqual(getServerTemplateGenerationAvailability({ ...context(), slug: 'night-walk' }, { privateConfigs: [] }), { generatable: false, reason: 'invalid_template' })
+  assert.deepEqual(getServerTemplateGenerationAvailability({ ...context(), slug: 'christmas-snow-effect' }, { privateConfigs: [] }), { generatable: false, reason: 'invalid_template' })
 })
 
 test('server catalog rejects a missing provider model and extra execution steps before compiling', () => {
@@ -105,15 +105,15 @@ test('adapter rejects an invalid private template version', () => {
 })
 
 test('preview execution requires an authorized resolver context and a registered provider', () => {
-  const command = { ...context('production'), slug: 'night-walk', userInputs }
+  const command = { ...context('production'), slug: 'cinematic-portrait', userInputs }
   assert.throws(() => resolvePublicTemplateGeneration({ ...command, allowPreview: false }), errorCode('template_not_published'))
   assert.throws(() => resolvePublicTemplateGeneration({ ...command, providerRegistry: new ProviderRegistry([]) }), errorCode('generation_unavailable'))
 })
 
 test('private helper shares strict compiler/validator rules and rejects prototype property lookup', () => {
-  assert.throws(() => renderPrivatePrompt('night-walk', { character: 'Courier' }), errorCode('invalid_inputs'))
-  assert.throws(() => renderPrivatePrompt('night-walk', { ...userInputs, extra: 'bad' }), errorCode('invalid_inputs'))
-  assert.match(renderPrivatePrompt('night-walk', userInputs)!, /Animate the supplied photograph/)
+  assert.throws(() => renderPrivatePrompt('christmas-snow-effect', { character: 'Courier' }), errorCode('invalid_inputs'))
+  assert.throws(() => renderPrivatePrompt('christmas-snow-effect', { ...userInputs, extra: 'bad' }), errorCode('invalid_inputs'))
+  assert.match(renderPrivatePrompt('christmas-snow-effect', userInputs)!, /Transform the uploaded image/)
   assert.equal(renderPrivatePrompt('neon-night', userInputs), undefined)
   assert.equal(getPrivateTemplateConfig('constructor'), undefined)
   assert.equal(getPrivateTemplateConfig('__proto__'), undefined)
@@ -123,7 +123,7 @@ test('private helper shares strict compiler/validator rules and rejects prototyp
 test('server resolver rejects client attempts to override trusted generation parameters', () => {
   for (const key of ['providerId', 'modelId', 'providerModelId', 'endpointId', 'mode', 'privatePrompt', 'prompt', 'params', 'duration',
     'durationSeconds', 'resolution', 'safetySettings', 'enable_safety_checker', 'creditCost', 'estimatedCost', 'image_url']) {
-    assert.throws(() => resolvePublicTemplateGeneration({ ...context(), slug: 'night-walk', userInputs: { ...userInputs, [key]: 'override' } }), errorCode('invalid_inputs'))
+    assert.throws(() => resolvePublicTemplateGeneration({ ...context(), slug: 'christmas-snow-effect', userInputs: { ...userInputs, [key]: 'override' } }), errorCode('invalid_inputs'))
   }
 })
 
@@ -147,7 +147,7 @@ test('Kling generation defaults, private template parameters and the safety cons
 })
 
 test('single-image resolution requires matching verified ownership and enforces template and model size limits', () => {
-  const command = { ...context(), slug: 'night-walk', userInputs }
+  const command = { ...context(), slug: 'christmas-snow-effect', userInputs }
   for (const owner of [{ ...command.owner, userId: 'other' }, { ...command.owner, image: null },
     { ...command.owner, image: { ...command.owner.image, id: 'img_other' } }]) {
     assert.throws(() => resolvePublicTemplateGeneration({ ...command, owner }), errorCode('asset_unavailable'))
@@ -161,7 +161,7 @@ test('single-image resolution requires matching verified ownership and enforces 
 })
 
 test('credit costs and single-use offers are independently resolved from each template and frozen at quote time', () => {
-  const command = { ...context(), slug: 'night-walk', userInputs }
+  const command = { ...context(), slug: 'christmas-snow-effect', userInputs }
   const template = listShowcaseTemplates().find(item => item.slug === command.slug)!
   function quote(pricing: TemplatePricing) {
     const publicTemplates = DEMO_TEMPLATES.map(item => item === template ? { ...item, pricing } : item)
@@ -189,13 +189,13 @@ test('credit costs and single-use offers are independently resolved from each te
 
 test('resolving a test quote never sends a provider request and freezes the private execution snapshot', (t) => {
   const network = t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected provider call') })
-  const resolved = resolvePublicTemplateGeneration({ ...context(), slug: 'night-walk', userInputs })
+  const resolved = resolvePublicTemplateGeneration({ ...context(), slug: 'christmas-snow-effect', userInputs })
   assert.equal(resolved.routeSnapshot.input, resolved.generationInput)
   assert.ok(Object.isFrozen(resolved.routeSnapshot.execution?.costRule))
   assert.equal(resolved.routeSnapshot.execution?.costRule.unitPriceMicros, 42_000)
-  assert.equal(resolved.templateSnapshot.templateVersion, 2)
+  assert.equal(resolved.templateSnapshot.templateVersion, 1)
   assert.equal(network.mock.callCount(), 0)
-  assert.doesNotMatch(JSON.stringify(listShowcaseTemplates()), /Animate the supplied photograph|fal-ai\/kling|cfg_scale/)
+  assert.doesNotMatch(JSON.stringify(listShowcaseTemplates()), /Transform the uploaded image|fal-ai\/kling|cfg_scale/)
 })
 
 test('Template Core imports only its own modules, contracts and Video Core', () => {

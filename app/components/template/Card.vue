@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { ShowcaseTemplate } from '~~/shared/templates'
+import type { PublicTemplate } from '~~/shared/templates'
 
-const props = defineProps<{ item: ShowcaseTemplate, ratio: number, active: boolean, priority: boolean, solo?: boolean }>()
+const props = defineProps<{ item: PublicTemplate, ratio: number, active: boolean, priority: boolean, solo?: boolean }>()
 const emit = defineEmits<{ preview: [automatic: boolean], stop: [] }>()
 const failed = ref(false)
 const { player, framed } = useVideoPreview(() => props.item.previewVideoUrl, () => props.active, () => {
@@ -16,6 +16,7 @@ const runtime = computed(() => {
 const previewLabel = computed(() => `${props.active ? 'Pause' : 'Play'} ${props.item.title} preview`)
 
 function preview(automatic: boolean) {
+  if (!props.item.previewVideoUrl) return
   failed.value = false
   emit('preview', automatic)
 }
@@ -54,13 +55,13 @@ watch(player, (element, _, onCleanup) => {
       </div>
       <div class="card-caption">
         <p class="card-category">{{ item.category }}</p>
-        <h2>{{ item.title }}</h2>
+        <h2>{{ item.shortName ?? item.title }}</h2>
         <p v-if="solo" class="card-description">{{ item.description }}</p>
       </div>
       <span class="card-cta" aria-hidden="true">Use template <TemplateMark name="arrow" /></span>
     </NuxtLink>
     <button
-      type="button" class="preview-toggle" :aria-label="previewLabel" :title="previewLabel"
+      v-if="item.previewVideoUrl" type="button" class="preview-toggle" :aria-label="previewLabel" :title="previewLabel"
       @click="active ? emit('stop') : preview(false)"
     >
       <span class="preview-chip" aria-hidden="true">

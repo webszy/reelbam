@@ -48,6 +48,7 @@ export function resolveTemplateView(slug: string): TemplateView | undefined {
   const offer = singleGenerationOffer(template.pricing)
   const generator: SingleImageTemplateConfig = {
     ...imageGeneratorInput(template),
+    uploadTitle: template.uploadTitle,
     generationMode: 'image-to-video',
     uploadPrivacyNotice: 'Preview your photo here. Upload saves it privately on ReelBam. Starting a test sends it to fal.ai for animation.',
     previewPosterUrl: template.posterUrl,
@@ -81,7 +82,7 @@ export function resolveTemplateView(slug: string): TemplateView | undefined {
         canonicalPath: `/templates/${template.slug}`,
         ogImage: template.ogImage || template.posterUrl,
       },
-      howItWorks: [
+      howItWorks: template.howItWorks ?? [
         ...(template.previewVideoUrl ? [{ title: 'Watch the scene', body: 'Play the sample to see the intended mood and movement.' }] : []),
         { title: 'Choose a photo', body: `Drop a JPG, PNG, or WebP image up to ${generator.maxFileSizeMb} MB into the uploader.` },
         { title: 'Check your image', body: 'Review the photo and its dimensions. You can replace it to try a different take.' },
@@ -94,9 +95,7 @@ export function resolveTemplateView(slug: string): TemplateView | undefined {
       faqs: [
         { question: 'What kind of photo works best?', answer: 'Choose a clear, evenly lit photo with one subject in focus.' },
         { question: 'Where does my photo go?', answer: 'Upload saves your photo in private storage. Starting a test sends it to fal.ai. Uploads expire after 24 hours. We keep photos longer while a task is running or under review. You can find your video in My Creations.' },
-        { question: 'How much will a video cost?', answer: template.status === 'preview'
-          ? `Authorized tests use ${creditCost} test Credits.${offer ? ` ${formatProductPrice(offer)} is the proposed single-video price.` : ''}`
-          : `The price for ${template.title} is ${creditCost} Credits${offer ? ` or ${formatProductPrice(offer)}` : ''} per video.` },
+        { question: 'How much will a video cost?', answer: `Authorized tests use ${creditCost} test Credits.${offer ? ` ${formatProductPrice(offer)} is the proposed single-video price.` : ''}` },
       ],
     },
   }

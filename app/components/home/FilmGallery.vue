@@ -15,7 +15,7 @@ const { stage, plane, focus, tiles, reducedMotion, paused, visible, recenter, po
   (index) => { select(index, 'pointer') },
   () => { if (intent.value === 'pointer') intent.value = null },
 )
-const play = computed(() => film.value?.type === 'published' && !!intent.value && visible.value && !loginOpen.value)
+const play = computed(() => film.value?.type === 'published' && !!film.value.preview && !!intent.value && visible.value && !loginOpen.value)
 const previewLabel = computed(() => play.value ? 'Pause preview' : 'Play preview')
 const motionLabel = computed(() => paused.value ? 'Resume wall motion' : 'Pause wall motion')
 watch([visible, reducedMotion, paused, loginOpen], () => { intent.value = null })
@@ -29,7 +29,7 @@ function select(index: number, source: 'pointer' | 'manual') {
   selected.value = index
   notice.value = ''
   previewFailed.value = false
-  intent.value = film.value?.type === 'published' && !reducedMotion.value && !paused.value ? source : null
+  intent.value = film.value?.type === 'published' && !!film.value.preview && !reducedMotion.value && !paused.value ? source : null
 }
 function step(by: number) {
   if (!props.films.length) return
@@ -91,7 +91,7 @@ function guardSwipeClick(event: MouseEvent) {
       <div ref="plane" class="film-wall" aria-hidden="true">
         <div v-for="tile in tiles" :key="tile.name" class="wall-tile" :class="`wall-${tile.name}`">
           <NuxtLink v-if="tile.show" class="wall-work" :to="tile.work.href" no-prefetch draggable="false" tabindex="-1">
-            <img v-if="tile.work.type === 'published'" :src="tile.work.still ?? tile.work.cover" alt="" decoding="async" draggable="false" width="320" height="566">
+            <img v-if="tile.work.type === 'published'" :src="tile.work.cover" alt="" decoding="async" draggable="false" width="320" height="566">
             <template v-else>
               <HomeFilmPlaceholder :film="tile.work" />
               <span class="wall-status">{{ tile.work.status }}</span>
@@ -135,7 +135,7 @@ function guardSwipeClick(event: MouseEvent) {
         <span v-if="films.length > 1" class="touch-hint">Swipe to explore</span>
       </p>
       <div class="transport">
-        <button v-if="film.type === 'published'" class="preview-control" type="button" :aria-label="previewLabel" :title="previewLabel" @click="togglePreview">
+        <button v-if="film.type === 'published' && film.preview" class="preview-control" type="button" :aria-label="previewLabel" :title="previewLabel" @click="togglePreview">
           <span :class="play ? 'pause-icon' : 'play-icon'" aria-hidden="true" /> <span class="preview-label">{{ previewLabel }}</span>
         </button>
         <button v-if="films.length > 1" class="arrow-control" type="button" aria-label="Previous template" title="Previous template" @click="step(-1)">←</button>

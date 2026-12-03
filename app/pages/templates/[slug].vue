@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { resolveTemplateView } from '~~/shared/template-view'
-import { absoluteSiteUrl, jsonLdInnerHtml, templateCanonical, templateStructuredData } from '~~/shared/template-seo'
+import { PUBLIC_SITE_ORIGIN, absoluteSiteUrl, jsonLdInnerHtml, templateCanonical, templateStructuredData } from '~~/shared/template-seo'
 
 const route = useRoute()
 const config = useRuntimeConfig()
@@ -17,11 +17,12 @@ onBeforeRouteUpdate((to) => {
   }
 })
 
-const canonical = computed(() => templateCanonical(config.public.siteUrl, view.value?.template.slug || slug.value))
+const siteUrl = computed(() => view.value?.template.status === 'published' ? PUBLIC_SITE_ORIGIN : config.public.siteUrl)
+const canonical = computed(() => templateCanonical(siteUrl.value, view.value?.template.slug || slug.value))
 const image = computed(() => {
   const current = view.value?.template
   if (!current) return ''
-  return absoluteSiteUrl(config.public.siteUrl, current.ogImage || current.posterUrl)
+  return absoluteSiteUrl(siteUrl.value, current.ogImage || current.posterUrl)
 })
 
 useSeoMeta({
@@ -35,7 +36,7 @@ useSeoMeta({
   ogImage: () => image.value,
   ogImageWidth: () => view.value?.template.posterWidth,
   ogImageHeight: () => view.value?.template.posterHeight,
-  ogImageAlt: () => view.value ? `${view.value.template.title} preview` : '',
+  ogImageAlt: () => view.value ? `${view.value.template.title} cover` : '',
   twitterCard: 'summary_large_image',
   twitterTitle: () => view.value?.template.seoTitle ?? 'Template',
   twitterDescription: () => view.value?.template.seoDescription ?? '',
@@ -45,12 +46,13 @@ useSeoMeta({
 useHead(() => {
   const current = view.value
   return {
+    titleTemplate: '%s',
     link: [{ rel: 'canonical', href: canonical.value, key: 'template-canonical' }],
     script: current
       ? [{
           key: 'template-jsonld',
           type: 'application/ld+json',
-          innerHTML: jsonLdInnerHtml(templateStructuredData(current, config.public.siteUrl, config.public.siteName)),
+          innerHTML: jsonLdInnerHtml(templateStructuredData(current, siteUrl.value, config.public.siteName)),
         }]
       : [],
   }

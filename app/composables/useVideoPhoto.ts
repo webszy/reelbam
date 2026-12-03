@@ -146,7 +146,8 @@ export function useVideoPhoto(slug: string, user: Ref<string | null>, access: Re
       uploadState.value = invalid ? 'invalid_file' : 'upload_failed'
       uploadError.value = invalid ? 'This image does not meet the template’s dimensions, size or format requirements. Choose another file.'
         : status === 403 ? 'Uploads are unavailable for this account or template.' : 'Upload failed. Check your connection and retry the upload.'
-      if (status === 422 && response.data?.data?.category === 'invalid_dimensions' && response.data.statusMessage) {
+      if (((status === 422 && response.data?.data?.category === 'invalid_dimensions')
+        || (status === 413 && response.data?.data?.category === 'image_too_large')) && response.data?.statusMessage) {
         uploadError.value = response.data.statusMessage
       }
       trackCreation('image_upload_failed', slug, undefined, invalid ? 'invalid_input' : 'upload_failed')

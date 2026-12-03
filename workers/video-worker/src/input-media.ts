@@ -1,9 +1,12 @@
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { createDatabase } from '@reelbam/data/client'
 import { readAsset, readGeneration } from '@reelbam/data/video/rows'
 import type { VideoWorkerEnv } from './bindings.ts'
 import type { AssetUrlResolver } from '@reelbam/video-core/mappers'
-import { isImageAssetId } from '@reelbam/video-core/input-image'
+import { imageType, readImageBody } from '@reelbam/data/video/images'
+import { ProviderError } from '@reelbam/video-core/provider'
+import type { InputImage, ProviderModelExecution } from '@reelbam/video-contracts/internal'
+import { isImageAssetId, PLATFORM_IMAGE_LIMITS } from '@reelbam/video-core/input-image'
 
 export const INPUT_TTL = 7200
 
@@ -17,6 +20,39 @@ export function signingReady(env: Pick<VideoWorkerEnv, 'VIDEO_INPUT_SIGNING_KEY'
 
 function sign(secret: string, origin: string, assetId: string, taskId: string, expiry: number) {
   return createHmac('sha256', secret).update(JSON.stringify(['read-image-v1', origin, assetId, taskId, expiry])).digest('base64url')
+}
+
+type InputTransport = { mode: 'signed_url' | 'base64', maxBytes: number }
+
+export function inputTransport(env: VideoWorkerEnv, execution?: ProviderModelExecution): InputTransport | null {
+  const mode = env.VIDEO_INPUT_TRANSPORT ?? 'signed_url'
+  const modelMax = Math.min(PLATFORM_IMAGE_LIMITS.maxBytes, execution?.imageLimits?.maxBytes ?? PLATFORM_IMAGE_LIMITS.maxBytes)
+  if (mode === 'signed_url') return signingReady(env) ? { mode, maxBytes: modelMax } : null
+  if (mode !== 'base64' || env.APP_ENVIRONMENT !== 'development' || !execution?.supportsBase64Image) return null
+  const raw = env.VIDEO_INPUT_BASE64_MAX_BYTES ?? '5242880'
+  const maxBytes = Number(raw)
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 5 * 1024 * 1024) return null
+  return { mode, maxBytes: Math.min(maxBytes, modelMax) }
+}
+
+/** Resolve only inside the adapter's submit call, after the durable dispatch claim. */
+export function base64InputResolver(env: VideoWorkerEnv, image: InputImage, maxBytes: number): AssetUrlResolver {
+  return { async resolveForProvider(id) {
+    const invalid = () => new ProviderError('invalid_input', 'Input image unavailable')
+    if (id !== image.id || image.byteSize < 1 || image.byteSize > maxBytes) throw invalid()
+    const asset = await readAsset(createDatabase(env.DB), id)
+    if (!asset || asset.userId !== image.userId || asset.kind !== 'image' || asset.status !== 'available'
+      || asset.contentType !== image.contentType || asset.byteSize !== image.byteSize) throw invalid()
+    const object = await env.VIDEO_BUCKET.get?.(asset.objectKey)
+    if (!object || object.size !== asset.byteSize) {
+      await object?.body.cancel()
+      throw invalid()
+    }
+    const bytes = await readImageBody(object.body, String(object.size), asset.byteSize)
+    if (bytes.length !== asset.byteSize || imageType(bytes) !== asset.contentType
+      || createHash('sha256').update(bytes).digest('hex') !== asset.contentHash) throw invalid()
+    return `data:${asset.contentType};base64,${bytes.toString('base64')}`
+  } }
 }
 
 export function signInput(env: VideoWorkerEnv, assetId: string, taskId: string, now: Date) {

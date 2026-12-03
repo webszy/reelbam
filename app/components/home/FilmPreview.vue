@@ -7,8 +7,8 @@ const { player, framed } = useVideoPreview(() => props.film.preview, () => props
 </script>
 
 <template>
-  <video ref="player" class="film-preview" :class="{ revealed: play && framed === film.preview }" muted playsinline loop preload="none" aria-hidden="true" />
-  <img class="film-cover" :src="film.cover" :alt="`Preview frame from ${film.title}`" width="480" height="848" fetchpriority="high" draggable="false">
+  <video v-if="film.preview" ref="player" class="film-preview" :class="{ revealed: play && framed === film.preview }" muted playsinline loop preload="none" aria-hidden="true" />
+  <img class="film-cover" :src="film.cover" :alt="`${film.title} cover`" width="480" height="848" fetchpriority="high" draggable="false">
 </template>
 
 <style scoped>

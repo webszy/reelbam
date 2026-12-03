@@ -1,16 +1,16 @@
-export function useVideoPreview(source: () => string, playing: () => boolean, unavailable: () => void) {
+export function useVideoPreview(source: () => string | null, playing: () => boolean, unavailable: () => void) {
   const player = ref<HTMLVideoElement | null>(null)
   const framed = ref('')
 
   watch([player, source, playing], ([video, src, play], _, onCleanup) => {
-    if (!video || !play) return
+    if (!video || !src || !play) return
     const element = video
     let current = true
     let frameId: number | undefined
     let rafId: number | undefined
 
     function reveal() {
-      if (current) framed.value = src
+      if (current) framed.value = src ?? ''
     }
     function onPlaying() {
       if (typeof element.requestVideoFrameCallback === 'function') frameId = element.requestVideoFrameCallback(reveal)

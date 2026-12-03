@@ -166,7 +166,7 @@ function describePack(pack: typeof packs[number]) {
   --spectrum: #aa72f1;
   --highlight: #f5daff;
   --field: #1c1723;
-  --still: url('/exhibition/night-walk-still.webp');
+  --still: url('/exhibition/desk-ritual-still.webp');
   --frame-position: 48%;
   --phase: 40deg;
   --lap: 14s;

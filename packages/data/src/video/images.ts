@@ -111,17 +111,22 @@ export async function inputPhotoResponse(database: Database, bucket: VideoReadBu
 
 /** Old records have no dimensions. Inspect their original bytes once, under the same owner and size limit. */
 export async function ownedInputImage(database: Database, bucket: ImageReader, userId: string, id: string,
-  access: { bookingTime: Date } | { forDispatch: true }): Promise<InputImage | null> {
+  access: ({ bookingTime: Date } | { forDispatch: true }) & { maxBytes?: number }): Promise<InputImage | null> {
   if (!isImageAssetId(id)) return null
   const owned = and(eq(videoAssets.id, id), eq(videoAssets.userId, userId), eq(videoAssets.kind, 'image'), eq(videoAssets.status, 'available'))
   const [row] = await database.select().from(videoAssets).where(owned)
   if (!row || ('bookingTime' in access && row.expiresAt && row.expiresAt <= access.bookingTime)) return null
+  const maxBytes = Math.min(MAX_IMAGE_BYTES, access.maxBytes ?? MAX_IMAGE_BYTES)
+  if (row.byteSize > maxBytes) {
+    if ('bookingTime' in access && access.maxBytes !== undefined) throw new ImageError('image_too_large')
+    return null
+  }
   let { width, height } = row
   if (width === null || height === null) {
     if (row.byteSize < 1 || row.byteSize > MAX_IMAGE_BYTES) return null
     const object = await bucket.get?.(row.objectKey)
     if (!object || object.size !== row.byteSize) return null
-    const bytes = await readImageBody(object.body, String(object.size))
+    const bytes = await readImageBody(object.body, String(object.size), row.byteSize)
     const info = imageMetadata(bytes)
     if (!info || info.byteSize !== row.byteSize || info.contentType !== row.contentType
       || createHash('sha256').update(bytes).digest('hex') !== row.contentHash) return null

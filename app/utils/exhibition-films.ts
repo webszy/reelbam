@@ -9,8 +9,7 @@ interface FilmDetails {
 export interface PublishedFilm extends FilmDetails {
   type: 'published'
   cover: string
-  still?: string
-  preview: string
+  preview: string | null
   duration?: number
   href: `/templates/${string}`
 }
@@ -32,10 +31,9 @@ export const exhibitionFilms: readonly ExhibitionFilm[] = [
   ...listFeaturedTemplates().map((template): PublishedFilm => ({
     type: 'published',
     id: template.slug,
-    title: template.title,
+    title: template.shortName ?? template.title,
     category: template.category,
-    cover: `/exhibition/${template.slug}.webp`,
-    still: `/exhibition/${template.slug}-still.webp`,
+    cover: template.posterUrl,
     preview: template.previewVideoUrl,
     duration: template.previewDurationSeconds,
     href: `/templates/${template.slug}`,

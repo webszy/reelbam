@@ -90,7 +90,7 @@ const topBadgeLabel = computed(() => {
     return props.result?.isPreviewMock ? 'GENERATED VIDEO · PREVIEW' : 'YOUR REEL'
   }
   if (props.template.previewVideoUrl) return 'TEMPLATE EXAMPLE'
-  return props.selectedImage && !showExample.value ? 'YOUR INPUT IMAGE' : 'REFERENCE PHOTO'
+  return props.selectedImage && !showExample.value ? 'YOUR INPUT IMAGE' : 'SAMPLE VIDEO COMING SOON'
 })
 
 const comparisonPhotoUrl = computed(() => {
@@ -211,7 +211,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <figure class="cinema-preview" :aria-label="isCompleted ? 'Generated video output' : template.previewVideoUrl ? 'Template video example' : 'Portrait reference'">
+  <figure class="cinema-preview" :aria-label="isCompleted ? 'Generated video output' : template.previewVideoUrl ? 'Template video example' : 'Template cover'">
     <!-- Cinema Frame: Viewport-bounded height, native aspect ratio, zero dimming -->
     <div class="cinema-frame" :style="{ aspectRatio: aspectCss }">
       <span class="corner corner-tl" aria-hidden="true" />
@@ -338,7 +338,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <button v-if="state === 'completed' && result" type="button" class="sample-try-link" @click="showExample = !showExample">
-      {{ showExample ? 'Back to your reel' : template.previewVideoUrl ? 'View template example' : 'View reference photo' }}
+      {{ showExample ? 'Back to your reel' : template.previewVideoUrl ? 'View template example' : 'View template cover' }}
     </button>
   </figure>
 </template>

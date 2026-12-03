@@ -1,6 +1,6 @@
 # ReelBam 视频引擎 v0.1 开发指南
 
-Night Walk v2 在 `/templates/night-walk` 接受一张用户照片，用 fal.ai 的 Kling 2.5 Turbo Standard 生成五秒视频。普通访客可预览示例和试选照片。服务端只接受经过授权的测试账户，并同时核对开关、额度和预算。作品在 `/my-creations` 按账户读取。
+AI Christmas Snow Effect v1 在 `/templates/christmas-snow-effect` 接受一张用户照片，用 fal.ai 的 Kling 2.5 Turbo Standard 生成五秒视频。普通访客可查看圣诞封面和试选照片。服务端只接受经过授权的测试账户，并同时核对开关、额度和预算。作品在 `/my-creations` 按账户读取。
 
 Cinematic Portrait v1 在 `/templates/cinematic-portrait` 复用同一链路。首次真实调用的授权、按原键恢复、成本对账和成片审查见 [Cinematic Portrait 单次 Preview 测试](CINEMATIC_PORTRAIT_SMOKE.md)。后续同模型模板可参照[模板新增指南](VIDEO_TEMPLATE_GUIDE.md)。
 
@@ -10,7 +10,7 @@ Cinematic Portrait v1 在 `/templates/cinematic-portrait` 复用同一链路。�
 | --- | --- |
 | 模板与定价 | `shared/templates.ts` 配置公开展示与销售覆盖值。`server/templates/private.ts` 绑定一个 `providerModelId`、一项 `image-asset` 输入和私有提示词。Template Core 校验输入、模型能力和时长，并生成快照。 |
 | 模型与供应商 | `packages/video-core/src/catalog.ts` 组装注册表。`ModelRegistry` 将逻辑模型与供应商执行入口关联。`ProviderRegistry` 以供应商 ID 和适配器版本作为键。Web 只解析目标，带凭证的适配器在 Video Worker 内执行。 |
-| 上传与创建 | `POST /api/video/assets?template=night-walk` 接收原始图片，返回 `assetId`。`POST /api/video/generations` 接收 `templateSlug`、`imageAssetId` 和 `Idempotency-Key` 请求头，新请求还须提供 `If-Match` 报价标记。Clerk 会话确定所有者。服务端解析价格、检查资产，D1 在同一事务内预占预算、扣测试 Credits 并写 Outbox。 |
+| 上传与创建 | `POST /api/video/assets?template=christmas-snow-effect` 接收原始图片，返回 `assetId`。`POST /api/video/generations` 接收 `templateSlug`、`imageAssetId` 和 `Idempotency-Key` 请求头，新请求还须提供 `If-Match` 报价标记。Clerk 会话确定所有者。服务端解析价格、检查资产，D1 在同一事务内预占预算、扣测试 Credits 并写 Outbox。 |
 | 调度与推理 | Queue 消费者根据 D1 状态和租约认领任务，先记录提交意图，再带临时输入 URL 提交。后续消息查询已保存的 Request ID。Cron 每分钟补发到期事件。 |
 | 存储与读取 | 收到有效模型结果后分段下载 MP4 到私有 R2，登记资产和成功状态。`GET /api/video/generations`、`GET /api/video/generations/:id` 和 `GET /api/video/assets/:id` 检查所有者。视频支持单段或后缀 Range 和 `?download=1`。 |
 
@@ -44,8 +44,9 @@ Cinematic Portrait v1 在 `/templates/cinematic-portrait` 复用同一链路。�
 | `GENERATION_ENABLE_FAL`、`GENERATION_ENABLE_PRO` | fal 默认注册，可设为 `false`。Pro 仅在 `true` 时可选 | 与 Web 一致。禁用后已有请求可继续查询 |
 | `GENERATION_MAX_TASK_COST_MICROS` | 单次成本上限 | 再校验一次金额及快照 |
 | `GENERATION_DAILY_BUDGET_MICROS`、`GENERATION_MAX_CONCURRENT_TASKS` | 原子控制全环境预算和并发，配置缺失或非法时停止受理 | 通过 D1 中保留的预占执行 |
-| `VIDEO_INPUT_ORIGIN` | 该 Web 站点需可从公网 HTTPS 读取签名输入路由 | 填 Web 的精确 HTTPS origin，无末尾斜杠 |
-| `FAL_KEY`、`VIDEO_INPUT_SIGNING_KEY` | 仅使用 Video Worker service binding | 分别配置独立 Secret，签名密钥至少 32 字符 |
+| `VIDEO_INPUT_TRANSPORT`、`VIDEO_INPUT_BASE64_MAX_BYTES` | Service Binding 就绪检查返回生效的原图字节上限 | 默认 `signed_url`。development 可对已声明能力的 Standard 模型选择 `base64`，原图最多 5 MiB，可调低 |
+| `VIDEO_INPUT_ORIGIN`（signed_url） | 该 Web 站点需可从公网 HTTPS 读取签名输入路由 | 填 Web 的精确 HTTPS origin，无末尾斜杠 |
+| `FAL_KEY`、`VIDEO_INPUT_SIGNING_KEY` | 仅使用 Video Worker service binding | fal 查询和提交使用 `FAL_KEY`。签名模式另需至少 32 字符的签名密钥 |
 | `VIDEO_QUEUE_NAME`、`VIDEO_DLQ_NAME` | 按配置投递 | Preview 使用环境自己的队列名 |
 
 本地 Nuxt/Clerk 配置见根目录 `.env.example`，Web 与 Video Worker 的测试变量分别见根目录和 `workers/video-worker/` 的 `.dev.vars.example`。安装依赖后，常规验证使用合成图片、HTTP fixture 和本地存储，无需 fal 密钥。
@@ -66,13 +67,15 @@ pnpm db:check
 pnpm build
 ```
 
+本机测试通过 Web 的 local-only scheduled 入口触发 Video Worker 每分钟维护。启动 Cron、配置真实账号和单次预算的命令见[本地真实生成指南](LOCAL_REAL_VIDEO_GENERATION.md)。
+
 本地完整 Worker 预览使用 `pnpm video:local:init`、`pnpm build`、`pnpm video:dev`，共享模拟状态位于 `.wrangler/state/video-local`。无 Clerk 时仍可查看页面。自动化测试使用隔离的临时数据库、队列和 R2，生产模式的 workerd 用例用本地 HTTP fixture 接管出站请求。
 
 Preview Web 使用 `wrangler.preview.jsonc`，Video Worker 使用 `workers/video-worker/wrangler.jsonc` 的 `--env preview`。对应资源为 `reelbam-preview` D1、`reelbam-video-preview` R2、`reelbam-video-preview-jobs` 及 `reelbam-video-preview-dlq`。两端以 `APP_ENVIRONMENT=production` 验证真实适配器隔离，资源身份由绑定决定。配置单独的测试 Clerk 环境、fal 账户密钥、签名密钥和测试额度。生产需独立分配 D1、R2、主队列、死信队列、Web/Video Worker、域名、Clerk 和凭证。根配置包含本地占位 D1。生产变更和额度发放由操作者显式执行。
 
 Preview Web 构建时需要同时提供该环境的 `NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY` 和 `NUXT_CLERK_SECRET_KEY`，Nuxt 据此加载 Clerk 模块。运行时也要配置这两个值。Clerk Secret 属于 Web Worker，`FAL_KEY` 和图片签名密钥属于 Video Worker。
 
-**素材保留。** 平台接受静态 JPEG、PNG、WebP，每张最多 10 MiB、每边最多 8192 像素、总计最多 2400 万像素。Night Walk 的 Standard 模型还要求两边至少 300 像素、宽高比 0.4 至 2.5。新任务可使用上传后 24 小时内的图片。执行中和待复核的任务继续保留其图片，终态后按原到期时间清理。所有者可通过 `DELETE /api/video/assets/:id` 删除空闲输入，正在使用时返回 `409`。HMAC-SHA256 读取链接绑定站点、资产、任务和两小时的有效期。fal 请求设置 `X-Fal-Store-IO: 0` 和 24 小时的生成对象生命周期偏好。模型部署方另行管理的存储和日志需要单独核实。[fal 数据保留](https://fal.ai/docs/documentation/model-apis/media-expiration) · [fal 请求删除范围](https://fal.ai/docs/platform-apis/v1/models/requests/payloads)
+**素材保留。** 平台接受静态 JPEG、PNG、WebP，每张最多 10 MiB、每边最多 8192 像素、总计最多 2400 万像素。圣诞模板绑定的 Standard 模型还要求两边至少 300 像素、宽高比 0.4 至 2.5。新任务可使用上传后 24 小时内的图片。执行中和待复核的任务继续保留其图片，终态后按原到期时间清理。所有者可通过 `DELETE /api/video/assets/:id` 删除空闲输入，正在使用时返回 `409`。HMAC-SHA256 读取链接绑定站点、资产、任务和两小时的有效期。fal 请求设置 `X-Fal-Store-IO: 0` 和 24 小时的生成对象生命周期偏好。模型部署方另行管理的存储和日志需要单独核实。[fal 数据保留](https://fal.ai/docs/documentation/model-apis/media-expiration) · [fal 请求删除范围](https://fal.ai/docs/platform-apis/v1/models/requests/payloads)
 
 **媒体保存。** fal 媒体策略允许 `fal.media`、`v2.fal.media`、`v3.fal.media`、`v3b.fal.media` 的 `/files/` 路径，以及 `storage.googleapis.com/falserverless/`。Worker 匿名读取 HTTPS 文件，每次跳转重新校验，默认最多三跳、50 秒和 64 MiB。已知 HTTP 长度使用 `FixedLengthStream`，未知长度按 5 MiB 分片暂存。校验 MP4 结构、实际大小及 SHA-256 后，条件写入固定作品键。D1 登记完成后，用户通过同源私有 Asset 接口播放或下载。[Step 5 实现与验收](reviews/STEP5_REMOTE_VIDEO_OUTPUT.md)
 
@@ -146,8 +149,8 @@ CLI 仅绑定 D1。`recover` 通过租约、任务版本与同一事务中的 Ou
    pnpm exec wrangler d1 execute DB --config wrangler.preview.jsonc --remote --file /private/tmp/reelbam-preview-grant.sql
    ```
 
-4. 两端启用 `ENABLE_REAL_VIDEO_GENERATION=true`、`GENERATION_TEST_ONLY=true`，保持 Pro 禁用。Web 的并发上限设为 `1`，每日预算及两端单次上限均设为 `210000`。确认 `GET /api/video/access?template=night-walk` 对测试账户返回 `enabled: true`。
-5. 在 `/templates/night-walk` 选择授权照片，点击 **Upload image** 并核对报价，再点击一次 **Test generation**。记录地址中 `creation` 参数的 Task ID。若响应中断，只查询原任务或在同一标签重试原键。若状态转为 Awaiting review，按原记录复核。取得结果后在 `/my-creations` 刷新、播放、拖动进度并下载 MP4，记录 HTTP 206、下载字节数和文件可播放情况。
+4. 获得本次付费测试授权后，两端设置 `ENABLE_REAL_VIDEO_GENERATION=true`、`GENERATION_TEST_ONLY=true`、`GENERATION_ENABLE_FAL=true`、`GENERATION_ENABLE_PRO=false`。Web 的并发上限设为 `1`，每日预算及两端单次上限均设为 `210000`。确认 `GET /api/video/access?template=christmas-snow-effect` 对测试账户返回 `enabled: true`。
+5. 在 `/templates/christmas-snow-effect` 选择授权照片，点击 **Upload image** 并核对报价，再点击一次 **Test generation**。记录地址中 `creation` 参数的 Task ID。若响应中断，只查询原任务或在同一标签重试原键。若状态转为 Awaiting review，按原记录复核。取得结果后在 `/my-creations` 刷新、播放、拖动进度并下载 MP4，记录 HTTP 206、下载字节数和文件可播放情况。
 6. 在 Preview D1 以该 Task ID 执行下方只读查询，将结果存入工单。取得该 fal Request ID 的可信账单明细后，填写实际金额、币种、来源和核实时间。关闭两端真实提交开关，保留查询凭证直至当前任务结束。
 
    ```sql

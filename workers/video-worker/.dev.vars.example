@@ -5,7 +5,10 @@ GENERATION_TEST_USER_IDS=
 GENERATION_ENABLE_FAL=true
 GENERATION_ENABLE_PRO=false
 GENERATION_MAX_TASK_COST_MICROS=210000
-# HTTPS origin of the web app that serves /api/video/input/<asset>.
+# Base64 is opt-in and only valid for development with an explicitly supported model.
+VIDEO_INPUT_TRANSPORT=base64
+VIDEO_INPUT_BASE64_MAX_BYTES=5242880
+# Only signed_url needs these two settings.
 VIDEO_INPUT_ORIGIN=
 VIDEO_INPUT_SIGNING_KEY=
 FAL_KEY=

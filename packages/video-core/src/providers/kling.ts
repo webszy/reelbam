@@ -41,9 +41,25 @@ export const klingImageMapper: ModelInputMapper = {
     if (input.mode !== 'image-to-video' || context.image?.id !== input.imageAssetId || !context.urls) {
       throw new ProviderError('invalid_input', 'Authorized input image required')
     }
-    const url = new URL(await context.urls.resolveForProvider(input.imageAssetId))
-    if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new ProviderError('invalid_input', 'Invalid image URL')
-    return { image_url: url.href, prompt: input.prompt!, duration: String(input.parameters.durationSeconds),
+    const source = await context.urls.resolveForProvider(input.imageAssetId)
+    const image = context.image
+    let imageUrl: string
+    if (source.startsWith('data:')) {
+      const prefix = `data:${image.contentType};base64,`
+      const padding = (3 - image.byteSize % 3) % 3
+      if (!context.snapshot.execution?.supportsBase64Image || !source.startsWith(prefix)
+        || source.length !== prefix.length + 4 * Math.ceil(image.byteSize / 3)
+        || !source.endsWith('='.repeat(padding)) || /[^A-Za-z0-9+/]/.test(source.slice(prefix.length, source.length - padding))) {
+        throw new ProviderError('invalid_input', 'Invalid inline image')
+      }
+      imageUrl = source
+    }
+    else {
+      const url = new URL(source)
+      if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw new ProviderError('invalid_input', 'Invalid image URL')
+      imageUrl = url.href
+    }
+    return { image_url: imageUrl, prompt: input.prompt!, duration: String(input.parameters.durationSeconds),
       ...modelOptions(context.snapshot.modelParams ?? context.snapshot.execution?.defaultParams) }
   },
 }

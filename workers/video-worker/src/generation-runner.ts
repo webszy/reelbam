@@ -8,14 +8,14 @@ import { generationCatalog } from '@reelbam/video-core/catalog'
 import { authorizedTester, generationBudget } from '@reelbam/video-core/test-access'
 import { estimateSnapshotCost } from '@reelbam/video-core/pricing'
 import { ownedInputImage } from '@reelbam/data/video/images'
-import { inputUrlResolver, signingReady } from './input-media.ts'
+import { base64InputResolver, inputTransport, inputUrlResolver } from './input-media.ts'
 import { ProviderError } from '@reelbam/video-core/provider'
 
-export function canSubmit(env: VideoWorkerEnv, userId: string, providerModelId: string, catalog = generationCatalog(env, env)) {
+export function submissionTransport(env: VideoWorkerEnv, userId: string, providerModelId: string, catalog = generationCatalog(env, env)) {
   const route = catalog.models.providerModel(providerModelId)
-  return authorizedTester(env, userId) && signingReady(env) && generationBudget(env).maxTaskMicros > 0
-    && route?.enabled === true && catalog.models.getModel(route.modelId)?.enabled !== false
-    && catalog.providers.get(route.providerId, route.adapterVersion)?.readyForSubmission?.() === true
+  if (!authorizedTester(env, userId) || !route?.enabled || catalog.models.getModel(route.modelId)?.enabled === false
+    || !generationBudget(env).maxTaskMicros || !catalog.providers.get(route.providerId, route.adapterVersion)?.readyForSubmission?.()) return null
+  return inputTransport(env, route.execution)
 }
 
 export function engineDeps(env: VideoWorkerEnv): VideoEngineDeps {
@@ -29,12 +29,14 @@ export function engineDeps(env: VideoWorkerEnv): VideoEngineDeps {
     providers: catalog.providers,
     async authorizeInput(task, now) {
       const route = task.routeSnapshot
-      if (!route.execution || !task.imageAssetId || !canSubmit(env, task.userId, route.providerModelId, catalog)
+      const transport = submissionTransport(env, task.userId, route.providerModelId, catalog)
+      if (!route.execution || !task.imageAssetId || !transport
         || !task.estimatedCostMicros || task.estimatedCostMicros > generationBudget(env).maxTaskMicros
         || estimateSnapshotCost(route) !== task.estimatedCostMicros) return null
-      const image = await ownedInputImage(database, env.VIDEO_BUCKET, task.userId, task.imageAssetId, { forDispatch: true })
+      if (transport.mode === 'base64' && !route.execution.supportsBase64Image) throw new ProviderError('invalid_input', 'Unsupported input transport')
+      const image = await ownedInputImage(database, env.VIDEO_BUCKET, task.userId, task.imageAssetId, { forDispatch: true, maxBytes: transport.maxBytes })
       if (!image) throw new ProviderError('invalid_input', 'Input image unavailable')
-      return { image, urls: inputUrlResolver(env, image.id, task.id, now) }
+      return { image, urls: transport.mode === 'base64' ? base64InputResolver(env, image, transport.maxBytes) : inputUrlResolver(env, image.id, task.id, now) }
     },
     limits: { leaseMs: 120_000, maxPolls: 96, pollMaxDelaySeconds: 60,
       maximumFileSize: bounded(env.VIDEO_OUTPUT_MAX_BYTES, DEFAULT_LIMITS.maximumFileSize),

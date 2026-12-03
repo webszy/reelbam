@@ -21,16 +21,30 @@ export interface PrivateTemplateConfig {
 }
 
 const PRIVATE_TEMPLATES: Readonly<Record<string, PrivateTemplateConfig>> = {
-  'night-walk': {
-    templateId: 'tmpl_01_night_walk',
-    slug: 'night-walk',
-    templateVersion: 2,
+  'christmas-snow-effect': {
+    templateId: 'christmas-snow-effect',
+    slug: 'christmas-snow-effect',
+    templateVersion: 1,
     generationMode: 'image-to-video',
     modelId: 'kling-2.5-turbo-standard',
     providerModelId: STANDARD_I2V,
     defaultParameters: { durationSeconds: 5, resolution: 'model-default' },
     inputFields: [{ key: 'imageAssetId', type: 'image-asset', required: true }],
-    prompt: 'Animate the supplied photograph. Preserve the subject and framing. A gentle forward camera drift, subtle natural movement and reflected neon light give the scene the feeling of a quiet evening walk.',
+    privateParams: {
+      negative_prompt: 'Face distortion, identity change, unnatural facial expressions, deformed hands, extra limbs, flickering, jitter, sudden camera movement, excessive motion, warped objects, blurry face, cartoon appearance, text, watermark, low quality.',
+      cfg_scale: 0.5,
+    },
+    prompt: `Transform the uploaded image into a magical cinematic Christmas winter scene.
+
+Soft snowflakes gently fall throughout the scene. Warm golden Christmas lights create a cozy festive atmosphere with subtle background bokeh.
+
+Introduce gentle and natural motion, subtle movement in hair and clothing where applicable, and a slow cinematic camera push-in.
+
+Preserve the original subject's identity, facial features, clothing, body proportions, and overall composition.
+
+Maintain realistic lighting, smooth motion, natural details, and temporal consistency.
+
+Photorealistic, cinematic, elegant, festive winter atmosphere.`,
   },
   'cinematic-portrait': {
     templateId: 'cinematic-portrait',

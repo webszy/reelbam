@@ -1,6 +1,6 @@
 # ReelBam
 
-ReelBam 是运行在 Cloudflare 上的 Nuxt 4 视频模板平台。Night Walk 与 Cinematic Portrait 共用单图生成器、Credits 账本、异步 Video Worker 和私有作品库。两款模板均处于 Preview。真实生成对经过明确授权的测试账户开放，默认关闭。
+ReelBam 是运行在 Cloudflare 上的 Nuxt 4 视频模板平台。AI Christmas Snow Effect 与 Cinematic Portrait 共用单图生成器、Credits 账本、异步 Video Worker 和私有作品库。圣诞模板提供可索引的正式详情页，Cinematic Portrait 保持 Preview。真实生成对经过明确授权的测试账户开放，默认关闭。
 
 | 从哪里开始 | 文档 |
 | --- | --- |
@@ -58,7 +58,7 @@ D1 用户通过受保护 API 中的 `ensureLocalUser` 按需同步；`/api/me` �
 三个套餐都是一次性充值。模板按自己的规则消耗通用 Credits。`single_generation` 的六个预设键为 `generation_199`、`generation_299`、`generation_399`、`generation_499`、`generation_699` 和 `generation_999`，对应 USD 1.99、2.99、3.99、4.99、6.99 和 9.99。多个模板可以选同一个键。
 
 - **调整商品**。修改商品条目的名称、金额、币种、数量、有效期、目录启用状态或排序，运行 `pnpm db:seed:generate` 并提交生成的 `database/catalog.sql`。在目标环境应用种子后，服务端会逐项校验目录、数据库和 Creem 上的金额。重复执行种子会同步商品定义，保留各环境已有的 Creem 映射和价格启用状态。
-- Night Walk 的测试售价为 13 Credits，单次展示价为 USD 1.99。调整模板售价时更新 `shared/templates.ts` 中的覆盖值与 `pricing.revision`。Night Walk 的展示片约六秒，测试生成固定五秒，保留源图构图。`/templates` 展示有公开视频的 Preview 或已发布模板。Night Walk 的独立页面目前使用 `noindex`。
+- `christmas-snow-effect` 的单图任务固定五秒，测试扣除 13 Credits，单次展示价为 USD 1.99。首页与 `/templates` 提供模板入口，`/sitemap.xml` 收录正式详情页。当前展示原创圣诞封面，样片待真实生成及公开展示审核。
 - 充值订单在创建时保存内部键、Creem 商品 ID、金额、币种、Credits 数量和有效期。验签回调按订单快照发放并记录实付金额。新版订单回调省略实付金额时，会向 Creem 查询同一笔 Checkout。已有订单继续使用购买时的权益，包括早期的 5、10、30 Credits 及现行的 50、100、300 Credits。使用同一幂等键和同一套餐的任一编码重试都会返回原订单的处理结果。
 
 ## Creem 映射与上线顺序
@@ -105,6 +105,8 @@ GA4 ID `G-SNYP5DWY31` 直接写在 `app/plugins/analytics.client.ts`，不需要
 `/terms`、`/privacy`、`/refund-policy` 是明确的待发布占位页，没有复制原站法律条款，上线前填写自己的内容。UI 没有假称现有个人资料编辑页；账号管理使用 Clerk UserButton。
 
 ## 部署到自己的 Worker / D1
+
+本地首次真实视频生成使用圣诞模板、单个测试账户和私有图片的 Base64 传输。凭证位置、13 Credits 初始化、定时恢复及手动验收见[本地真实生成指南](docs/LOCAL_REAL_VIDEO_GENERATION.md)。
 
 本地双 Worker 使用 `pnpm video:local:init`、`pnpm db:preflight local`、`pnpm build` 和 `pnpm video:dev`，状态位于 `.wrangler/state/video-local`。常规 Nuxt 和 `db:deploy-local` 的默认本地 D1 使用不同的持久化目录。`--persist-to` 可指定另一份本地视频测试状态。
 

@@ -62,24 +62,34 @@ test('D1 0006 preserves populated composite foreign keys, existing keys and the 
   finally { await mf.dispose() }
 })
 
-for (const [name, slug] of [['Night Walk', 'night-walk'], ['Cinematic Portrait', 'cinematic-portrait']]) {
+for (const [name, slug] of [['AI Christmas Snow Effect', 'christmas-snow-effect'], ['Cinematic Portrait', 'cinematic-portrait']]) {
   test(`${name} through fal HTTP fixtures, signed input, interrupted download, R2 and restart with one upstream submit`,
     { timeout: 45_000 }, () => exerciseFalTemplate(slug))
 }
 
-async function exerciseFalTemplate(slug) {
+test('AI Christmas Snow Effect through fal HTTP fixtures, local Base64 input and restart',
+  { timeout: 45_000 }, () => exerciseFalTemplate('christmas-snow-effect', true))
+
+async function exerciseFalTemplate(slug, inline = false) {
+  const environment = inline ? 'development' : 'production'
   const directory = mkdtempSync(join(tmpdir(), 'reelbam-fal-'))
   const options = await runtimeOptions(directory)
+  let workerLog = ''
+  if (inline) options.handleRuntimeStdio = (...streams) => {
+    for (const stream of streams) stream.on('data', chunk => { workerLog += chunk.toString() })
+  }
+  let pollingAllowed = !inline
   const runtime = options.workers[1]
-  Object.assign(runtime.bindings, { APP_ENVIRONMENT: 'production', FAL_KEY: 'fixture-only', ENABLE_REAL_VIDEO_GENERATION: 'true',
+  Object.assign(runtime.bindings, { APP_ENVIRONMENT: environment, FAL_KEY: 'fixture-only', ENABLE_REAL_VIDEO_GENERATION: 'true',
     GENERATION_TEST_ONLY: 'true', GENERATION_TEST_USER_IDS: 'runtime-user', GENERATION_MAX_TASK_COST_MICROS: '210000',
-    VIDEO_INPUT_SIGNING_KEY: 'fixture-only-signing-key-32-characters', VIDEO_INPUT_ORIGIN: 'https://web.example' })
+    ...(inline ? { VIDEO_INPUT_TRANSPORT: 'base64', VIDEO_INPUT_BASE64_MAX_BYTES: String(pngFixture().length) }
+      : { VIDEO_INPUT_SIGNING_KEY: 'fixture-only-signing-key-32-characters', VIDEO_INPUT_ORIGIN: 'https://web.example' }) })
   const requestId = 'fal-test-job'
   const base = `https://queue.fal.run/fal-ai/kling-video/requests/${requestId}`
   const media = 'https://v3b.fal.media/files/test.mp4?signature=fixture-cdn-signature'
   let submits = 0
   let downloads = 0
-  let signedUrl
+  let imageSource
   let submittedBody
   let expired = false
   const seen = []
@@ -90,10 +100,10 @@ async function exerciseFalTemplate(slug) {
       submits++
       const payload = await req.json()
       submittedBody = payload
-      signedUrl = payload.image_url
+      imageSource = payload.image_url
       return Response.json({ request_id: requestId, status: 'IN_QUEUE', status_url: base + '/status', response_url: base })
     }
-    if (req.url === base + '/status') return Response.json({ request_id: requestId, status: 'COMPLETED', metrics: { inference_time: 3.2 } })
+    if (req.url === base + '/status') return Response.json({ request_id: requestId, status: pollingAllowed ? 'COMPLETED' : 'IN_QUEUE', metrics: { inference_time: 3.2 } })
     if (req.url === base) return Response.json({ video: { url: media, file_size: MOCK_FIXTURE_BYTES.length } })
     if (req.url === media) {
       downloads++
@@ -111,7 +121,11 @@ async function exerciseFalTemplate(slug) {
     let bucket = await mf.getR2Bucket('VIDEO_BUCKET', 'web')
     const queue = await mf.getQueueProducer('VIDEO_QUEUE', 'web')
     let worker = await mf.getWorker('video')
-    const web = { DB: binding, VIDEO_ENGINE: worker, VIDEO_QUEUE: queue, VIDEO_BUCKET: bucket, APP_ENVIRONMENT: 'production',
+    const messages = []
+    const web = { DB: binding, VIDEO_ENGINE: worker, VIDEO_QUEUE: { async send(message, options) {
+      messages.push(message)
+      await queue.send(message, options)
+    } }, VIDEO_BUCKET: bucket, APP_ENVIRONMENT: environment,
       ENABLE_REAL_VIDEO_GENERATION: 'true', GENERATION_TEST_ONLY: 'true', GENERATION_TEST_USER_IDS: 'runtime-user',
       GENERATION_MAX_TASK_COST_MICROS: '210000', GENERATION_DAILY_BUDGET_MICROS: '210000', GENERATION_MAX_CONCURRENT_TASKS: '1' }
     const api = await webVideoApi(web)
@@ -131,6 +145,7 @@ async function exerciseFalTemplate(slug) {
     assert.equal((await api(assets, upload, 'viewer-clerk')).status, 403)
     assert.equal((await api(assets, { ...upload, headers: { origin: 'https://elsewhere.example' } })).status, 403)
     assert.equal((await api(assets, { ...upload, body: pngFixture(12, 12) })).status, 422)
+    if (inline) assert.equal((await api(assets, { ...upload, body: Buffer.concat([photo, Buffer.from([0])]) })).status, 413)
     const uploaded = await api(assets, upload)
     assert.equal(uploaded.status, 200)
     const { assetId } = await uploaded.json()
@@ -141,6 +156,8 @@ async function exerciseFalTemplate(slug) {
     await binding.prepare('update video_assets set expires_at=unixepoch()+30 where id=?').bind(assetId).run()
     const create = { method: 'POST', headers: { 'idempotency-key': 'paid-http-fixture', 'if-match': quoteTag, 'content-type': 'application/json', origin: 'https://web.example' },
       body: JSON.stringify({ templateSlug: slug, imageAssetId: assetId }) }
+    const retired = { ...create, body: JSON.stringify({ templateSlug: 'night-walk', imageAssetId: assetId }) }
+    assert.equal((await api('/api/video/generations', retired)).status, 403)
     assert.equal((await api('/api/video/generations', create, null)).status, 401)
     assert.equal((await api('/api/video/generations', create, 'viewer-clerk')).status, 403)
     web.GENERATION_DAILY_BUDGET_MICROS = '209999'
@@ -174,9 +191,9 @@ async function exerciseFalTemplate(slug) {
         const attempt = await binding.prepare("select acceptance_status,json_extract(recovery_metadata,'$.providerMetadata.reason') reason from video_attempts where generation_id=?").bind(id).first()
         assert.fail(JSON.stringify({ row, attempt, outboundCalls: seen.map(([method, url]) => [method, new URL(url).pathname]) }))
       }
-      if (!signedUrl) await worker.scheduled({ cron: '*/1 * * * *' })
-      return signedUrl
-    }, 'provider never received the signed image')
+      if (!imageSource) await worker.scheduled({ cron: '*/1 * * * *' })
+      return imageSource
+    }, 'provider never received the image')
     assert.equal(submittedBody.duration, '5')
     assert.equal(submittedBody.enable_safety_checker, true)
     const template = getPrivateTemplateConfig(slug)
@@ -192,30 +209,53 @@ async function exerciseFalTemplate(slug) {
       pricing_version: '2026-12-02.v1', image_asset_id: assetId })
     assert.equal((await api(`/api/video/assets/${assetId}`, { method: 'DELETE' })).status, 409)
     await binding.prepare('update video_assets set expires_at=unixepoch()-1 where id=?').bind(assetId).run()
-    const image = await api(signedUrl, {}, null)
-    assert.equal(image.status, 200)
-    assert.equal(image.headers.get('content-type'), 'image/png')
-    assert.equal(image.headers.get('cache-control'), 'private, no-store')
-    assert.deepEqual(Buffer.from(await image.arrayBuffer()), photo)
-    const imageHead = await api(signedUrl, { method: 'HEAD' }, null)
-    assert.equal(imageHead.status, 200)
-    assert.equal(imageHead.headers.get('content-length'), String(photo.length))
-    assert.equal(imageHead.body, null)
-    const otherOrigin = new URL(signedUrl)
-    otherOrigin.hostname = 'other.example'
-    assert.equal((await api(otherOrigin, {}, null)).status, 404)
-    const offline = await webVideoApi({ ...web, VIDEO_ENGINE: { async fetch() { throw new Error('Service unavailable') } } })
-    const unavailable = await offline(signedUrl, {}, null)
-    assert.equal(unavailable.status, 503)
-    assert.equal(unavailable.headers.get('cache-control'), 'no-store')
-    assert.equal(await unavailable.text(), '')
+    if (inline) {
+      const prefix = 'data:image/png;base64,'
+      assert.ok(imageSource.startsWith(prefix))
+      assert.ok(Buffer.from(imageSource.slice(prefix.length), 'base64').equals(photo))
+    }
+    else {
+      const image = await api(imageSource, {}, null)
+      assert.equal(image.status, 200)
+      assert.equal(image.headers.get('content-type'), 'image/png')
+      assert.equal(image.headers.get('cache-control'), 'private, no-store')
+      assert.deepEqual(Buffer.from(await image.arrayBuffer()), photo)
+      const imageHead = await api(imageSource, { method: 'HEAD' }, null)
+      assert.equal(imageHead.status, 200)
+      assert.equal(imageHead.headers.get('content-length'), String(photo.length))
+      assert.equal(imageHead.body, null)
+      const otherOrigin = new URL(imageSource)
+      otherOrigin.hostname = 'other.example'
+      assert.equal((await api(otherOrigin, {}, null)).status, 404)
+      const offline = await webVideoApi({ ...web, VIDEO_ENGINE: { async fetch() { throw new Error('Service unavailable') } } })
+      const unavailable = await offline(imageSource, {}, null)
+      assert.equal(unavailable.status, 503)
+      assert.equal(unavailable.headers.get('cache-control'), 'no-store')
+      assert.equal(await unavailable.text(), '')
+    }
     const persisted = await binding.prepare('select * from video_attempts where generation_id = ?').bind(id).first()
     assert.doesNotMatch(JSON.stringify(persisted), /sig=|fixture-only/)
     await binding.prepare("CREATE TRIGGER hold_asset BEFORE INSERT ON video_assets WHEN NEW.kind='output_video' BEGIN SELECT RAISE(ABORT, 'CHECK constraint failed: test'); END").run()
+    if (inline) {
+      await waitUntil(async () => (await binding.prepare('select provider_request_id from video_attempts where generation_id=?').bind(id).first())?.provider_request_id === requestId, 'request ID was not saved')
+      assert.ok(messages.length && !JSON.stringify(messages).includes('data:image/'))
+      await mf.dispose()
+      runtime.bindings.ENABLE_REAL_VIDEO_GENERATION = 'false'
+      pollingAllowed = true
+      mf = new Miniflare(options)
+      binding = await mf.getD1Database('DB', 'web')
+      db = createDatabase(binding)
+      bucket = await mf.getR2Bucket('VIDEO_BUCKET', 'web')
+      worker = await mf.getWorker('video')
+      const resumedQueue = await mf.getQueueProducer('VIDEO_QUEUE', 'web')
+      Object.assign(web, { DB: binding, VIDEO_BUCKET: bucket, VIDEO_ENGINE: worker, VIDEO_QUEUE: resumedQueue })
+      await bucket.delete(`private/inputs/${assetId}`)
+      await resumedQueue.send(messages[0])
+    }
     const finalKey = await waitUntil(async () => {
       await binding.prepare("update video_outbox set not_before=0 where delivery_status='pending'").run()
       await worker.scheduled({ cron: '*/1 * * * *' })
-      return (await bucket.list({ prefix: 'private/production/generations/' })).objects.find(item => item.key.endsWith('/outputs/remote/output.mp4'))?.key
+      return (await bucket.list({ prefix: `private/${environment}/generations/` })).objects.find(item => item.key.endsWith('/outputs/remote/output.mp4'))?.key
     }, 'no permanent video after interrupted first download')
     const saving = await getCreation(db, 'runtime-user', id)
     assert.equal(saving.status, 'saving')
@@ -258,6 +298,12 @@ async function exerciseFalTemplate(slug) {
       const task = await (await api(`/api/video/generations/${id}`)).json()
       return task?.status === 'succeeded' && task
     }, 'persisted fal task did not recover')
+    if (inline) {
+      for (const table of ['video_attempts', 'video_generations', 'video_outbox', 'video_assets']) {
+        const rows = (await binding.prepare(`select * from ${table}`).all()).results
+        assert.ok(!JSON.stringify(rows).includes('data:image/'), table)
+      }
+    }
     assert.equal(submits, 1)
     assert.equal(downloads, 2)
     assert.equal(seen.length, beforeRestart)
@@ -276,7 +322,7 @@ async function exerciseFalTemplate(slug) {
     assert.equal(output.size, MOCK_FIXTURE_BYTES.length)
     assert.equal((await api(`/api/video/assets/${assetId}`, { method: 'DELETE' })).status, 204)
     assert.equal(await bucket.head(`private/inputs/${assetId}`), null)
-    assert.equal((await api(signedUrl, {}, null)).status, 404)
+    if (!inline) assert.equal((await api(imageSource, {}, null)).status, 404)
     assert.deepEqual((await (await api('/api/video/generations?filter=completed')).json()).items, [done])
     assert.deepEqual((await (await api('/api/video/generations?filter=in-progress')).json()).items, [])
     assert.equal((await api('/api/video/generations?filter=unknown')).status, 400)
@@ -348,6 +394,10 @@ async function exerciseFalTemplate(slug) {
     assert.equal((await (await api(`/api/video/generations/${id}`)).json()).status, 'needs_review')
     for (const method of ['HEAD', 'GET']) {
       assert.equal((await api(done.videoUrl, { method, headers: { range: 'bytes=0-3', 'if-none-match': etag } })).status, 404)
+    }
+    if (inline) {
+      assert.ok(workerLog.includes('video_provider_result'))
+      assert.ok(!workerLog.includes('data:image/') && !workerLog.includes(photo.toString('base64')))
     }
   }
   finally {

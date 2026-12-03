@@ -21,8 +21,24 @@ import { signInput } from '../workers/video-worker/src/input-media.ts'
 import { r2ObjectStore } from '../workers/video-worker/src/storage.ts'
 import { pngFixture } from './fixtures/input-image.ts'
 
-const slug = 'cinematic-portrait', templatePath = `/templates/${slug}`
+const slug = 'christmas-snow-effect', templatePath = `/templates/${slug}`
 const evidence = process.env.REELBAM_BROWSER_EVIDENCE
+
+test('local Wrangler web entry forwards a scheduled event to video maintenance on shared D1 and R2', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'reelbam-local-cron-'))
+  const mf = new Miniflare(await runtimeOptions(directory, { withApp: true, localWebEntry: true }))
+  t.after(async () => { await mf.dispose(); await rm(directory, { recursive: true, force: true }) })
+  const binding = await mf.getD1Database('DB', 'web')
+  await migrate(binding)
+  const db = createDatabase(binding)
+  await seed(db)
+  const bucket = await mf.getR2Bucket('VIDEO_BUCKET', 'web')
+  const { assetId } = await saveImage(db, r2ObjectStore(bucket), 'runtime-user', pngFixture(), 'image/png', new Date(0))
+  const web = await mf.getWorker('web')
+  assert.equal((await web.scheduled({ cron: '*/1 * * * *' })).outcome, 'ok')
+  assert.equal(await bucket.head(`private/inputs/${assetId}`), null)
+  assert.equal(await binding.prepare('select status from video_assets where id=?').bind(assetId).first('status'), 'deleted')
+})
 
 test('media HEAD preserves the object length through the built Nitro Cloudflare entry', { timeout: 30_000 }, async (t) => {
   const directory = await mkdtemp(join(tmpdir(), 'reelbam-media-head-'))
@@ -59,11 +75,11 @@ for (const [device, viewport] of Object.entries({ desktop: { width: 1440, height
     const directory = await mkdtemp(join(tmpdir(), 'reelbam-creation-ui-'))
     t.after(() => rm(directory, { recursive: true, force: true }))
     const options = await runtimeOptions(directory, { withApp: true })
-    const env = { APP_ENVIRONMENT: 'production', ENABLE_REAL_VIDEO_GENERATION: 'true', GENERATION_TEST_ONLY: 'true',
+    const env = { APP_ENVIRONMENT: 'development', ENABLE_REAL_VIDEO_GENERATION: 'true', GENERATION_TEST_ONLY: 'true',
       GENERATION_TEST_USER_IDS: 'runtime-user,small', GENERATION_MAX_TASK_COST_MICROS: '210000',
       GENERATION_DAILY_BUDGET_MICROS: '1000000', GENERATION_MAX_CONCURRENT_TASKS: '2' }
     const videoWorker = options.workers[1]
-    Object.assign(videoWorker.bindings, env, { FAL_KEY: 'fixture-only', VIDEO_INPUT_SIGNING_KEY: 'fixture-only-signing-key-32-characters', VIDEO_INPUT_ORIGIN: 'https://web.example' })
+    Object.assign(videoWorker.bindings, env, { FAL_KEY: 'fixture-only', VIDEO_INPUT_TRANSPORT: 'base64' })
     let phase = 'IN_QUEUE', rejectImage = false, submissions = 0, creates = 0, uploads = 0
     let release
     const holdMedia = new Promise(resolve => { release = resolve })
@@ -71,6 +87,7 @@ for (const [device, viewport] of Object.entries({ desktop: { width: 1440, height
     const media = 'https://v3b.fal.media/files/ui-fixture.mp4'
     videoWorker.outboundService = async (req) => {
       if (req.method === 'POST' && new URL(req.url).hostname === 'queue.fal.run') {
+        assert.ok((await req.json()).image_url === `data:image/png;base64,${pngFixture().toString('base64')}`)
         submissions++
         if (rejectImage) return Response.json({ detail: 'content_policy' }, { status: 422 })
         job = `ui-fixture-${submissions}`
@@ -183,7 +200,7 @@ for (const [device, viewport] of Object.entries({ desktop: { width: 1440, height
     assert.equal(await page.locator('.action-btn--primary').isDisabled(), true)
     await button('Sign in to continue').click()
     await page.waitForFunction(async () => {
-      const draft = JSON.parse(sessionStorage.getItem('reelbam:photo:guest:cinematic-portrait'))
+      const draft = JSON.parse(sessionStorage.getItem('reelbam:photo:guest:christmas-snow-effect'))
       if (!draft) return false
       return new Promise(resolve => {
         const open = indexedDB.open('reelbam-login-photo', 1)
@@ -219,9 +236,9 @@ for (const [device, viewport] of Object.entries({ desktop: { width: 1440, height
     await shot('saving', page.locator('.creation.detail'))
     await page.goto(origin + '/templates'); release()
     await drive(id, row => row.status === 'succeeded')
-    await page.goto(origin + '/my-creations'); await button('Completed').click(); await button('Play Cinematic Portrait').waitFor()
+    await page.goto(origin + '/my-creations'); await button('Completed').click(); await button('Play AI Christmas Snow Effect').waitFor()
     assert.equal(await page.locator('.creation video').count(), 0)
-    await button('Play Cinematic Portrait').click(); await page.waitForFunction(() => document.querySelector('.creation video')?.currentTime > 0)
+    await button('Play AI Christmas Snow Effect').click(); await page.waitForFunction(() => document.querySelector('.creation video')?.currentTime > 0)
     await link('View details').click()
     const decoded = await page.locator('.creation.detail video').evaluate(async el => {
       await el.play(); el.pause()
@@ -271,7 +288,7 @@ for (const [device, viewport] of Object.entries({ desktop: { width: 1440, height
       await button('Completed').click(); await page.locator('.creation').nth(1).waitFor()
       for (const target of [id, second]) {
         const card = page.locator(`[data-task="${target}"]`)
-        await card.getByRole('button', { name: 'Play Cinematic Portrait' }).click()
+        await card.getByRole('button', { name: 'Play AI Christmas Snow Effect' }).click()
         await card.locator('video').waitFor(); assert.equal(await page.locator('.creation video').count(), 1)
       }
       const output = await binding.prepare('select a.object_key from video_assets a join video_generations g on g.output_asset_id=a.id where g.id=?').bind(id).first()

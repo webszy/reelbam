@@ -1,6 +1,6 @@
 # ReelBam HTTP API
 
-适用 Step 7.5 工作树。以下为 `server/api` 的全部业务入口。Clerk session token 在服务端映射为 ReelBam 本地用户 ID。视频创建、上传和删除执行同源检查。客户端提供的账户、价格、供应商和私有执行参数均不是授权来源。[路由源码](../server/api) · [公开作品 DTO](../shared/creation.ts)
+适用 Phase 8.2 工作树。以下为 `server/api` 的全部业务入口。Clerk session token 在服务端映射为 ReelBam 本地用户 ID。视频创建、上传和删除执行同源检查。客户端提供的账户、价格、供应商和私有执行参数均不是授权来源。[路由源码](../server/api) · [公开作品 DTO](../shared/creation.ts)
 
 ## 用户、款项与目录
 
@@ -19,10 +19,12 @@
 
 ## 生成、作品与素材
 
+Web 从内部就绪响应 `x-reelbam-input-max-bytes` 获得当前传输上限。重用已有图片创建新任务时，超过该上限也返回 413。任务 API 使用 Asset ID，浏览器用同一套接口访问两种传输模式。[本地真实生成](LOCAL_REAL_VIDEO_GENERATION.md)
+
 | 方法与路径 | 访问及合同 |
 | --- | --- |
 | `GET /api/video/access?template={slug}` | 访客可读，返回 `tester, uploadAllowed, enabled, creditCost, quoteTag, testCredits, reason`。访客和未授权用户获得关闭状态。测试员还受模型就绪、可花测试 Credits 和环境限额约束。报价按请求使用 `private, no-store`。 |
-| `POST /api/video/assets?template={slug}` | 登录且有测试上传权限。原始图片字节，`Content-Type` 与实际内容一致。当前支持静态 JPEG、PNG、WebP，默认上限 10 MiB，尺寸取平台、模型和模板限制的交集。成功 `{assetId}`。过大 413，媒体格式错误 415，尺寸不符 422，存储异常 503。 |
+| `POST /api/video/assets?template={slug}` | 登录且有测试上传权限。原始图片字节，`Content-Type` 与实际内容一致。当前支持静态 JPEG、PNG、WebP，平台上限 10 MiB，本地 Base64 传输默认最多 5 MiB，可调低。字节和尺寸取当前有效限制的交集。成功 `{assetId}`。过大 413，媒体格式错误 415，尺寸不符 422，存储异常 503。 |
 | `GET /api/video/assets/{id}`、`HEAD` | 登录。本人的有效输入图可预览。成功任务的本人成片提供私有 MP4。`?download=1` 返回附件文件名。跨账户、不存在或完整性不符返回 404。存储故障可返回 503。 |
 | `DELETE /api/video/assets/{id}` | 登录，同源，仅可撤销自己的空闲输入。204 成功，404 未找到，409 仍被任务使用，503 暂时无法清理。 |
 | `POST /api/video/generations` | 登录，同源。JSON 恰含 `templateSlug`、`imageAssetId`。`Idempotency-Key` 为 8–128 位字母、数字、下划线或连字符。新预订须带 `If-Match` 原样传回报价。成功均返回 `{id}`，新任务 202，原任务 200。 |
@@ -30,6 +32,8 @@
 | `GET /api/video/generations/{id}` | 登录，返回本账户的公开 `Creation`。含模板、公开状态、实际扣除/已返还额度、媒体可用后的同源 URL 及已知规格。不存在或跨账户 404，暂时不可读 503。 |
 | `GET /api/video/generations` | 登录，返回 `{items,next}`。`filter` 支持 `all`、`in-progress`、`completed`、`failed`。传递响应中的 `next` 到 `before`，按创建时间及 ID 倒序，每次检查至多 20 个候选，可出现空页且有后续游标。无效筛选或游标 400。 |
 | `GET /api/video/input/{img_id}`、`HEAD` | Video Worker 供上游读取的短期签名入口。参数 `task,exp,sig` 必须匹配 HTTPS origin、图片、任务、HMAC、所有权、允许状态及有效期。成功返回私有图片。无效签名、过期或目标不符 404。该完整 URL 只传给授权上游。 |
+
+正式模板使用 `templateSlug=christmas-snow-effect` 请求报价、上传一张图片并创建任务。公开页面、`/api/cards` 和 `/sitemap.xml` 可在生成关闭时访问。
 
 ### 确认一次生成
 

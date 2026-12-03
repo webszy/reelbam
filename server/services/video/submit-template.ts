@@ -1,6 +1,6 @@
 import { createError } from 'h3'
 import type { Database } from '@reelbam/data/client'
-import { testAvailable, type WebVideoEnv } from './access.ts'
+import { readyInputLimit, type WebVideoEnv } from './access.ts'
 import { createGeneration, templateRequestHash } from './create-generation'
 import { generationQuoteTag, resolvePublicTemplateGeneration, templateRetail } from '../../templates/engine'
 import { getPrivateTemplateConfig } from '../../templates/private'
@@ -9,7 +9,7 @@ import { readGenerationByKey } from '@reelbam/data/video/rows'
 import { generationCatalog } from '@reelbam/video-core/catalog'
 import { generationBudget } from '@reelbam/video-core/test-access'
 import { TemplateEngineError } from '@reelbam/template-core'
-import { ownedInputImage } from '@reelbam/data/video/images'
+import { ImageError, ownedInputImage } from '@reelbam/data/video/images'
 
 export async function submitTemplate(db: Database, env: WebVideoEnv, userId: string, key: string,
   body: { templateSlug: string, imageAssetId: string }, confirmedQuote: string | undefined) {
@@ -27,15 +27,17 @@ export async function submitTemplate(db: Database, env: WebVideoEnv, userId: str
   if (!template || !execution) throw createError({ statusCode: 403, statusMessage: 'Test generation unavailable' })
   const retail = templateRetail(template, execution.defaultRetail)
   if (confirmedQuote !== generationQuoteTag(template, retail.creditCost)) throw createError({ statusCode: 412, statusMessage: 'Generation quote changed' })
-  if (!await testAvailable(env, userId, template.slug)) throw createError({ statusCode: 403, statusMessage: 'Test generation unavailable' })
+  const maxBytes = await readyInputLimit(env, userId, template.slug)
+  if (!maxBytes) throw createError({ statusCode: 403, statusMessage: 'Test generation unavailable' })
   let resolved
   try {
-    const image = await ownedInputImage(db, env.VIDEO_BUCKET!, userId, body.imageAssetId, { bookingTime: new Date() })
+    const image = await ownedInputImage(db, env.VIDEO_BUCKET!, userId, body.imageAssetId, { bookingTime: new Date(), maxBytes })
     resolved = resolvePublicTemplateGeneration({ slug: template.slug, environment: env.APP_ENVIRONMENT,
       owner: { userId, image },
       allowPreview: true, modelRegistry: models, providerRegistry: providers, userInputs: { imageAssetId: body.imageAssetId } })
   }
   catch (error) {
+    if (error instanceof ImageError && error.message === 'image_too_large') throw createError({ statusCode: 413, statusMessage: 'Image exceeds the active input size limit' })
     if (error instanceof TemplateEngineError) {
       if (error.code === 'asset_unavailable') throw createError({ statusCode: 409, statusMessage: 'Image unavailable' })
       throw createError({ statusCode: 422, statusMessage: 'Template or image parameters unavailable' })

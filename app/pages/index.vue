@@ -10,7 +10,7 @@ const title = 'ReelBam — AI Video Generator'
 const description = 'Explore AI-generated videos on ReelBam and choose a template to start creating your own.'
 const firstFilm = films.find(film => film.type === 'published')
 const image = firstFilm ? new URL(firstFilm.cover, canonical).href : undefined
-const imageAlt = firstFilm ? `Video preview from ${firstFilm.title}` : undefined
+const imageAlt = firstFilm ? `${firstFilm.title} cover` : undefined
 
 useSeoMeta({
   title, description,

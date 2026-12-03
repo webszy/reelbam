@@ -61,6 +61,24 @@ test('fal submits the documented fields, follows returned queue URLs, validates 
   for (const call of f.calls) assert.equal(new Headers(call.init.headers).get('authorization'), 'Key fixture-secret')
 })
 
+test('Kling rejects malformed inline input and historical routes without inline capability before sending', async () => {
+  const f = fixture([])
+  const prefix = 'data:image/png;base64,'
+  const encoded = Buffer.alloc(f.submission.assets.image.byteSize).toString('base64')
+  for (const source of [prefix + encoded.slice(1), prefix + encoded.replace('=', 'A'), prefix + '!' + encoded.slice(1),
+    'data:image/jpeg;base64,' + encoded]) {
+    const assets = { ...f.submission.assets, urls: { async resolveForProvider() { return source } } }
+    const result = await f.adapter.submit({ ...f.submission, assets })
+    assert.ok(result.kind === 'rejected' && result.failure.code === 'invalid_input')
+  }
+  const snapshot = { ...f.snapshot, execution: { ...f.snapshot.execution! } }
+  delete snapshot.execution.supportsBase64Image
+  const result = await f.adapter.submit({ ...f.submission, snapshot, assets: { ...f.submission.assets,
+    urls: { async resolveForProvider() { return prefix + encoded } } } })
+  assert.ok(result.kind === 'rejected' && result.failure.code === 'invalid_input')
+  assert.equal(f.calls.length, 0)
+})
+
 test('terminal status still requires successful result; missing optional metadata remains absent', async () => {
   for (const [status, result, expected] of [
     [{ error_type: 'content_policy_violation' }, null, 'failed'],
@@ -110,7 +128,7 @@ test('ambiguous submission and definite rejection are distinct, disabled calls s
     assert.equal((await f.adapter.submit(f.submission)).kind, 'unknown')
     assert.equal(f.calls.length, 1)
   }
-  for (const [http, code] of [[401, 'authentication_error'], [402, 'provider_balance'], [422, 'invalid_input'], [429, 'rate_limited']] as const) {
+  for (const [http, code] of [[401, 'authentication_error'], [402, 'provider_balance'], [413, 'invalid_input'], [422, 'invalid_input'], [429, 'rate_limited']] as const) {
     const f = fixture([Response.json({ detail: 'private upstream response' }, { status: http })])
     const out = await f.adapter.submit(f.submission)
     assert.ok(out.kind === 'rejected')
@@ -119,7 +137,8 @@ test('ambiguous submission and definite rejection are distinct, disabled calls s
   }
   const closed = fixture([], false)
   assert.equal((await closed.adapter.submit(closed.submission)).kind, 'rejected')
-  assert.equal((await new FalProviderAdapter({ enabled: true }).submit(closed.submission)).kind, 'rejected')
+  const missingKey = await new FalProviderAdapter({ enabled: true }).submit(closed.submission)
+  assert.ok(missingKey.kind === 'rejected' && missingKey.failure.code === 'authentication_error')
   assert.equal(closed.calls.length, 0)
 })
 
@@ -129,6 +148,7 @@ test('hostile queue and media addresses cannot receive credentials', async () =>
   assert.ok(out.kind === 'accepted')
   assert.equal(out.handle.jobId, req)
   assert.equal(out.handle.metadata.status_url, undefined)
+  assert.deepEqual(await f.adapter.cancel({ ...out.handle, metadata: { cancel_url: accepted.cancel_url.replace(req, 'other-job') } }), { kind: 'unknown' })
   for (const url of ['https://other.example/path', 'https://queue.fal.run@invalid.example/path', 'http://queue.fal.run/path']) {
     await assert.rejects(f.adapter.getStatus({ ...out.handle, metadata: { status_url: url } }, f.snapshot))
   }

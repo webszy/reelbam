@@ -1,6 +1,6 @@
 # ReelBam 当前架构
 
-2026-12-02 · ReelBam Video Generation Baseline v0.1。Nuxt 在 Web Worker 中提供页面和短 HTTP 请求。Video Worker 使用独立队列执行单步生成。一个模板有一个稳定页面、一个搜索意图和一个确定的 ProviderModel。[当前进度](REELBAM_PROGRESS.md) · [接口合同](API_REFERENCE.md) · [验收记录](reviews/STEP7_5_ARCHITECTURE_CLEANUP.md)
+2026-12-03 · Phase 8.2。Nuxt 在 Web Worker 中提供页面和短 HTTP 请求。Video Worker 使用独立队列执行单步生成。一个模板有一个稳定页面、一个搜索意图和一个确定的 ProviderModel。[当前进度](REELBAM_PROGRESS.md) · [接口合同](API_REFERENCE.md) · [验收记录](reviews/STEP7_5_ARCHITECTURE_CLEANUP.md)
 
 ## 从一张图片到一项作品
 
@@ -35,8 +35,8 @@ Outbox → Queue → Video Worker → 持久化提交意图 → 供应商 → �
 | 路径 | 用途及访问 | 索引策略 | 产品入口 |
 | --- | --- | --- | --- |
 | `/` | 公开品牌首页。16 个展位，精选示例进模板详情，15 个概念进对应的 Coming soon 书签 | canonical `/`，可索引 | 是 |
-| `/templates` | 公开示例目录和筛选，展示具有公开预览视频的 Preview 或已发布模板 | canonical `/templates`，可索引 | 是 |
-| `/templates/{slug}` | 公开模板详情。当前 `night-walk`、`cinematic-portrait` 均为 Preview。生成受后端测试资格和预算限制，不存在或未公开的 slug 为 404 | 独立 canonical，Preview `noindex, nofollow` | 是，两个模板待发布 |
+| `/templates` | 公开模板目录和筛选，展示所有已发布模板，以及具有公开样片的 Preview 模板 | canonical `/templates`，可索引 | 是 |
+| `/templates/{slug}` | 公开模板详情。`christmas-snow-effect` 为已发布页面，`cinematic-portrait` 为 Preview。生成受后端测试资格和预算限制，不存在或未公开的 slug 为 404 | 独立 canonical，Preview `noindex, nofollow` | 是 |
 | `/pricing` | 公开价格和充值入口，登录后可查询自己的购买结果 | canonical `/pricing`，带 `order` 为 `noindex, nofollow` | 是 |
 | `/login` | 公开登录或注册，Clerk 配置就绪后可完成会话与安全回跳 | `noindex, nofollow` | 是 |
 | `/my-creations` | 访客看到登录提示。本人的列表、筛选、详情、播放和下载需登录。`?creation=` 选定作品 | `noindex, nofollow` | 是 |
@@ -44,7 +44,7 @@ Outbox → Queue → Video Worker → 持久化提交意图 → 供应商 → �
 | `/demo_templates?template={概念ID}` | 首页可达的概念展示和本地试选图。无参数保留默认概念书签，未知 ID 为 404 | `noindex` | 首页辅助入口 |
 | `/preview/single-image-generator` | 本地开发与显式 Preview 构建中的 UI 模拟器。生产路由图排除该页，Preview 另检查运行时开关 | HTTP 与 meta 均 `noindex, nofollow, noarchive`，正式导航无链接 | 否 |
 
-仓库当前没有 sitemap 生成入口。Night Walk 的精选示例与允许索引/开放生成分别配置。Cinematic Portrait 有详情页，目前没有经批准的公开示例片。法律、认证和概念页面保持既有定位。
+`GET /sitemap.xml` 根据已发布目录列出正式模板与可索引的站点入口。圣诞模板 canonical 指向 `https://reelbam.app/templates/christmas-snow-effect`。正式页面可使用静态封面，样片就绪后才显示播放控件和视频结构化数据。Cinematic Portrait 有详情页，目前没有经批准的公开示例片。法律、认证和概念页面保持既有定位。
 
 ## Vue、会话和状态所有权
 
@@ -62,6 +62,8 @@ Outbox → Queue → Video Worker → 持久化提交意图 → 供应商 → �
 ## 模型、素材与部署
 
 每个执行路由声明 Adapter 版本、映射器版本、能力和独立成本规则。模板解析器冻结模型、固定参数和模板价格。成本用整数 micro USD，零售用 Credits 和最小货币单位。账本按 grant 的有效性、可花数量和幂等操作核对。重投同一 Outbox 或 Queue 消息会重新检查任务版本、当前 attempt 和租约。人工处理保存证据、原因、原 Request ID 及账单来源。[引擎与人工操作](VIDEO_ENGINE_V01.md) · [新增模板和模型](VIDEO_TEMPLATE_GUIDE.md)
+
+本地开发可显式启用 `base64`。Worker 在持久化提交意图后按所有者重新读取私有图片、校验长度、格式和 SHA-256，再由 Kling Mapper 填入 `image_url`。Base64 仅存在于提交内存及 fal 请求正文，恢复已受理任务直接查询已存 Request ID。生产使用 `signed_url`。[本地运行方式](LOCAL_REAL_VIDEO_GENERATION.md)
 
 私有图片保留所有者、内容摘要、尺寸和到期时间。Video Worker 仅在匹配任务状态下提供有期限的签名读取。输出下载校验可信 URL、MP4、长度和 SHA-256，通过 R2 条件创建和 D1 登记完成任务。媒体短暂不可读只影响该作品，已记录失效的作品在后续读取时复核。[HTTP 与媒体合同](API_REFERENCE.md)
 

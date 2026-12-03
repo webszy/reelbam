@@ -1,5 +1,7 @@
 import type { TemplateSample, TemplateView } from './template-view'
 
+export const PUBLIC_SITE_ORIGIN = 'https://reelbam.app'
+
 export function absoluteSiteUrl(siteUrl: string, path: string): string {
   return new URL(path, siteUrl).href
 }

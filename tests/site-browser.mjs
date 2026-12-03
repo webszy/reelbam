@@ -58,7 +58,9 @@ async function builtPage(t, enablePreview) {
 test('product routes, homepage slots, concept bookmarks, purchase actions and SEO in Chrome', { timeout: 120000 }, async t => {
   const { page, writes, errors } = await builtPage(t, false)
   async function visit(path, status = 200) {
-    assert.equal((await page.goto(origin + path)).status(), status, path)
+    const response = await page.goto(origin + path)
+    assert.equal(response.status(), status, path)
+    return response
   }
   const canonical = () => page.locator('link[rel=canonical]').getAttribute('href')
   const noindex = () => page.locator('meta[name=robots]').getAttribute('content')
@@ -74,7 +76,7 @@ test('product routes, homepage slots, concept bookmarks, purchase actions and SE
   }
   assert.equal(new Set(links).size, 16)
   assert.equal(await page.locator('#selected-film').getAttribute('href'), links[0])
-  assert.equal(links[0], '/templates/night-walk')
+  assert.equal(links[0], '/templates/christmas-snow-effect')
   for (const href of links.slice(1)) {
     assert.match(href, /^\/demo_templates\?template=/)
     await visit(href)
@@ -89,12 +91,35 @@ test('product routes, homepage slots, concept bookmarks, purchase actions and SE
   await visit('/demo_templates?template=unknown-concept', 404)
   await visit('/templates')
   assert.equal(await canonical(), 'https://reelbam.example/templates')
-  await page.locator('a[href="/templates/night-walk"]').first().click()
-  await page.waitForURL('**/templates/night-walk')
-  for (const slug of ['night-walk', 'cinematic-portrait']) {
-    await visit(`/templates/${slug}`)
-    assert.equal(await canonical(), `https://reelbam.example/templates/${slug}`)
-    assert.match(await noindex(), /noindex, nofollow/)
+  await page.locator('a[href="/templates/christmas-snow-effect"]').first().click()
+  await page.waitForURL('**/templates/christmas-snow-effect')
+  for (const slug of ['christmas-snow-effect', 'cinematic-portrait']) {
+    const response = await visit(`/templates/${slug}`)
+    if (slug === 'christmas-snow-effect') {
+      assert.equal(await canonical(), `https://reelbam.app/templates/${slug}`)
+      const html = await response.text()
+      const metadata = await page.evaluate(source => {
+        const doc = new DOMParser().parseFromString(source, 'text/html')
+        const meta = key => doc.querySelector(`meta[name="${key}"],meta[property="${key}"]`)?.content
+        return { title: doc.title, h1: doc.querySelector('h1')?.textContent, description: meta('description'),
+          og: meta('og:title'), twitter: meta('twitter:title'), ogImage: meta('og:image'), twitterImage: meta('twitter:image') }
+      }, html)
+      assert.equal(metadata.title, 'AI Christmas Snow Effect Video Generator | ReelBam')
+      assert.equal(metadata.h1, 'AI Christmas Snow Effect')
+      assert.equal(metadata.description, "Turn your photos into magical Christmas videos with AI. Add falling snow, warm holiday lights, and cinematic motion with ReelBam's Christmas Snow Effect.")
+      assert.equal(metadata.og, metadata.title)
+      assert.equal(metadata.twitter, metadata.title)
+      assert.equal(metadata.ogImage, 'https://reelbam.app/assets/templates/christmas-snow-effect/poster.jpg')
+      assert.equal(metadata.twitterImage, metadata.ogImage)
+      for (const config of listPrivateTemplateConfigs()) assert.ok(!html.includes(config.prompt.slice(0, 55)))
+      assert.equal(await page.locator('h1').textContent(), 'AI Christmas Snow Effect')
+      assert.equal(await page.locator('meta[name=robots][content*=noindex]').count(), 0)
+      assert.equal(await page.locator('.cinema-preview video').count(), 0)
+      assert.match(await page.locator('.cinema-preview').innerText(), /sample video coming soon/i)
+    } else {
+      assert.equal(await canonical(), `https://reelbam.example/templates/${slug}`)
+      assert.match(await noindex(), /noindex, nofollow/)
+    }
     assert.equal(await page.locator('meta[property="og:url"]').getAttribute('content'), await canonical())
     const primary = page.locator('.action-btn--primary'), credits = page.locator('.action-btn--secondary')
     assert.match(await primary.innerText(), /Generate once/i)
@@ -104,6 +129,10 @@ test('product routes, homepage slots, concept bookmarks, purchase actions and SE
     assert.match(await credits.innerText(), /credits/i)
     assert.equal(await page.locator('.preview-controls').count(), 0)
   }
+  await visit('/templates/night-walk', 404)
+  await visit('/sitemap.xml')
+  assert.ok((await page.locator('loc').allTextContents()).includes('https://reelbam.app/templates/christmas-snow-effect'))
+  assert.doesNotMatch(await page.content(), /night-walk|cinematic-portrait/)
   await visit('/templates/unknown-template', 404)
   await visit('/pricing')
   assert.equal(await canonical(), 'https://reelbam.example/pricing')

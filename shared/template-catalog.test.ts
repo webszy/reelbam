@@ -10,10 +10,11 @@ import { imageGeneratorInput, resolveTemplateView } from './template-view.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-test('Night Walk is a featured showcase with a gated preview generator', () => {
-  assert.deepEqual(DEMO_TEMPLATES.map(template => template.slug), ['night-walk', 'cinematic-portrait'])
-  assert.deepEqual(listPublishedTemplates(), [])
-  assert.deepEqual(listFeaturedTemplates().map(template => template.slug), ['night-walk'])
+test('AI Christmas Snow Effect is a featured showcase with a gated generator', () => {
+  assert.deepEqual(DEMO_TEMPLATES.map(template => template.slug), ['christmas-snow-effect', 'cinematic-portrait'])
+  assert.deepEqual(listPublishedTemplates().map(template => template.slug), ['christmas-snow-effect'])
+  assert.equal(resolveTemplateView('night-walk'), undefined)
+  assert.deepEqual(listFeaturedTemplates().map(template => template.slug), ['christmas-snow-effect'])
   assert.equal(resolveTemplateView('missing-template'), undefined)
 })
 
@@ -55,15 +56,15 @@ test('the original demo URL opens the first concept and invalid selections have 
   const first = exhibitionFilms.find(film => film.type === 'placeholder')
   assert.ok(first)
   assert.equal(getDemoFilm(undefined), first)
-  for (const id of ['night-walk', 'missing', '', null, [first.id]]) {
+  for (const id of ['christmas-snow-effect', 'missing', '', null, [first.id]]) {
     assert.equal(getDemoFilm(id), undefined)
   }
 })
 
-test('Night Walk opens its own image generator with the catalog media, specifications and both quotes', () => {
-  const night = resolveTemplateView('night-walk')
-  assert.ok(night)
-  const { template, generator } = night
+test('AI Christmas Snow Effect opens its own image generator with the catalog media, specifications and both quotes', () => {
+  const snow = resolveTemplateView('christmas-snow-effect')
+  assert.ok(snow)
+  const { template, generator } = snow
   const offer = singleGenerationOffer(template.pricing)
   assert.ok(offer)
   assert.equal(`${generator.name} ${generator.nameAccent}`, template.title)
@@ -75,8 +76,11 @@ test('Night Walk opens its own image generator with the catalog media, specifica
   assert.deepEqual([generator.aspectRatio, generator.durationSeconds, generator.resolution], ['Source framing', 5, 'Native output'])
   assert.ok(generator.supportedMimeTypes.includes('image/jpeg'))
   assert.equal(Object.hasOwn(template, 'inputFields'), false)
-  assert.doesNotMatch(JSON.stringify(night), /internal-template-prompt/)
-  assert.deepEqual(night.page.relatedTemplates, [])
+  assert.doesNotMatch(JSON.stringify(snow), /internal-template-prompt/)
+  assert.deepEqual(snow.page.relatedTemplates, [])
+  assert.equal(generator.previewVideoUrl, null)
+  assert.ok(statSync(path.join(root, 'public', template.posterUrl)).isFile())
+  assert.deepEqual(template.tags, ['Christmas', 'Snow', 'Winter', 'Holiday'])
 })
 
 test('concept image inputs preserve the selected artwork identity without a video or quote', () => {
@@ -92,19 +96,22 @@ test('concept image inputs preserve the selected artwork identity without a vide
 })
 
 test('VideoObject is emitted only for measured preview files', () => {
-  const night = resolveTemplateView('night-walk')
-  assert.ok(night)
-  const data = templateStructuredData(night, 'https://reelbam.app', 'reelbam')
+  const snow = resolveTemplateView('christmas-snow-effect')
+  assert.ok(snow)
+  const data = templateStructuredData(snow, 'https://reelbam.app', 'reelbam')
   const graph = data['@graph'] as Array<Record<string, unknown>>
   const videos = graph.filter(item => item['@type'] === 'VideoObject')
-  assert.equal(videos.length, 1)
-  assert.equal(videos[0]?.contentUrl, 'https://reelbam.app/assets/templates/night-walk/preview.mp4')
-  assert.equal(videos[0]?.duration, 'PT6.042S')
-  assert.equal(isQualifiedVideoSample({ ...night.sample, durationSeconds: undefined }), false)
+  assert.equal(videos.length, 0)
+  const sample = { ...snow.sample, videoUrl: '/approved.mp4', durationSeconds: 5.2, uploadDate: '2026-12-03' }
+  const withVideo = templateStructuredData({ ...snow, sample }, 'https://reelbam.app', 'ReelBam')['@graph'] as Array<Record<string, unknown>>
+  const video = withVideo.find(item => item['@type'] === 'VideoObject')
+  assert.equal(video?.contentUrl, 'https://reelbam.app/approved.mp4')
+  assert.equal(video?.duration, 'PT5.2S')
+  assert.equal(isQualifiedVideoSample({ ...sample, durationSeconds: undefined }), false)
   const webpage = graph.find(item => item['@type'] === 'WebPage')
-  assert.equal(webpage?.url, 'https://reelbam.app/templates/night-walk')
+  assert.equal(webpage?.url, 'https://reelbam.app/templates/christmas-snow-effect')
   const faq = graph.find(item => item['@type'] === 'FAQPage')
-  assert.deepEqual(faq?.mainEntity, night.page.faqs?.map(({ question, answer }) => ({
+  assert.deepEqual(faq?.mainEntity, snow.page.faqs?.map(({ question, answer }) => ({
     '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer },
   })))
 })

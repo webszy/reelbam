@@ -20,6 +20,8 @@ export interface VideoWorkerEnv extends TestGenerationSettings {
   VIDEO_QUEUE: VideoQueueSender
   APP_ENVIRONMENT?: string
   FAL_KEY?: string
+  VIDEO_INPUT_TRANSPORT?: string
+  VIDEO_INPUT_BASE64_MAX_BYTES?: string
   VIDEO_INPUT_SIGNING_KEY?: string
   VIDEO_INPUT_ORIGIN?: string
   VIDEO_QUEUE_NAME?: string
