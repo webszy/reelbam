@@ -162,7 +162,7 @@ export const billingPrices = sqliteTable(
     ),
     check(
       'billing_prices_provider_check',
-      sql`${table.provider} in ('creem')`,
+      sql`${table.provider} in ('creem', 'stripe')`,
     ),
   ],
 )
@@ -424,6 +424,8 @@ export const billingOrders = sqliteTable(
       enum: billingProviders,
     }).notNull(),
     providerCheckoutId: text('provider_checkout_id'),
+    fulfilledAt: integer('fulfilled_at', { mode: 'timestamp' }),
+    checkoutExpiresAt: integer('checkout_expires_at', { mode: 'timestamp' }),
     providerCheckoutUrl: text('provider_checkout_url'),
     providerOrderId: text('provider_order_id'),
     checkoutIdempotencyKey: text('checkout_idempotency_key'),
@@ -486,10 +488,18 @@ export const billingOrders = sqliteTable(
     ),
     check(
       'billing_orders_provider_check',
-      sql`${table.provider} in ('creem')`,
+      sql`${table.provider} in ('creem', 'stripe')`,
     ),
   ],
 )
+
+// User and frozen template scope are inherited from the paid order.
+export const generationEntitlements = sqliteTable('generation_entitlements', {
+  orderId: text('order_id').primaryKey().references(() => billingOrders.id),
+  templateId: text('template_id').notNull(),
+  consumedGenerationId: text('consumed_generation_id').unique(),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+})
 
 export const billingRefunds = sqliteTable(
   'billing_refunds',
@@ -580,7 +590,7 @@ export const billingWebhookEvents = sqliteTable(
     index('billing_webhook_events_status_idx').on(table.status),
     check(
       'billing_webhook_events_provider_check',
-      sql`${table.provider} in ('creem')`,
+      sql`${table.provider} in ('creem', 'stripe')`,
     ),
     check(
       'billing_webhook_events_status_check',

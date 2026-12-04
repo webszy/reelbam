@@ -3,6 +3,8 @@ import test from 'node:test'
 import { computed, effectScope, reactive, ref, shallowRef, watch } from 'vue'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { useTemplateVideo } from '../app/composables/useTemplateVideo.ts'
+import { useBillingCheckout } from '../app/composables/useBillingCheckout.ts'
+import { useCreationHistory } from '../app/composables/useCreationHistory.ts'
 import { useCreationTask } from '../app/composables/useCreationTask.ts'
 import { returnMessage } from '../shared/creation.ts'
 import { openLedgerDatabase } from '../packages/data/test/ledger-harness.ts'
@@ -11,6 +13,31 @@ import { getAvailableCredits } from '../packages/data/src/credits/spendable.ts'
 import { seed } from '../workers/video-worker/test/local-runtime.mjs'
 import { webVideoApi } from '../workers/video-worker/test/web-video-api.mjs'
 import { pngFixture } from './fixtures/input-image.ts'
+import { reconcileLoginPhotos } from '../app/utils/video-draft.ts'
+
+test('only the returning template can claim a guest photo and a different account clears its handle', () => {
+  const prefix = 'reelbam:photo:'
+  const guestKey = `${prefix}guest:christmas-snow-effect`
+  const draft = JSON.stringify({ key: 'photo', expires: Date.now() + 60_000 })
+  const entries = new Map([[guestKey, draft], [`${prefix}guest:cinematic-portrait`, draft],
+    [`${prefix}user_A:christmas-snow-effect`, '{}'], ['reelbam:video:user_A:christmas-snow-effect', '{}']])
+  const previous = globalThis.sessionStorage
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, writable: true, value: {
+    get length() { return entries.size },
+    key: index => [...entries.keys()][index],
+    getItem: key => entries.get(key), setItem: (key, value) => entries.set(key, value), removeItem: key => entries.delete(key),
+  } })
+  try {
+    reconcileLoginPhotos('user_A', '/templates/christmas-snow-effect')
+    assert.equal(JSON.parse(entries.get(guestKey)).owner, 'user_A')
+    assert.equal(entries.has(`${prefix}guest:cinematic-portrait`), false)
+    reconcileLoginPhotos('user_B', '/templates/christmas-snow-effect')
+    assert.deepEqual([...entries.keys()], ['reelbam:video:user_A:christmas-snow-effect'])
+    entries.set(guestKey, draft)
+    reconcileLoginPhotos('user_B', null)
+    assert.equal(entries.has(guestKey), false)
+  } finally { globalThis.sessionStorage = previous }
+})
 
 const flush = () => new Promise(setImmediate)
 const allow = { enabled: true, uploadAllowed: true, tester: true, creditCost: 13, quoteTag: '"quote-13"', testCredits: 26, reason: null }
@@ -294,8 +321,52 @@ test('task polling is shared, backs off, pauses while hidden, refreshes on visib
   form.user.value = null; assert.equal(form.task.value, null); assert.equal(extra.task.value, null)
 })
 
+test('library refresh batches loaded pending tasks, stops at settlement and discards a previous owner response', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const pending = Array.from({ length: 22 }, (_, i) => result(`gen_${String(i).padStart(2, '0')}`, 'processing'))
+  const batches = []
+  let settlements = 0, delayed, ownerB = false, deny = false
+  const { extra: history, form, close, doc } = page(async (path, options) => {
+    if (path === '/api/video/access') return allow
+    assert.equal(path, '/api/video/generations')
+    assert.equal(options.method, undefined)
+    if (deny) throw Object.assign(new Error('Session expired'), { statusCode: 401 })
+    if (ownerB) return { items: [], next: null, hasHistory: false }
+    if (options.query.ids) {
+      const ids = options.query.ids.split(',')
+      batches.push(ids)
+      return { items: ids.map(id => result(id, 'failed')), next: null, hasHistory: true }
+    }
+    if (delayed) return delayed.promise
+    return options.query.before ? { items: pending.slice(20), next: null, hasHistory: true }
+      : { items: pending.slice(0, 20), next: 'cursor', hasHistory: true }
+  }, { additional: () => useCreationHistory(useState('video-session-user'), ref('all'), ref(null), () => { settlements++ }) })
+  t.after(close)
+  await flush(); await history.read('more')
+  assert.equal(history.items.value.length, 22)
+  doc.hidden = true; doc.dispatchEvent(new Event('visibilitychange'))
+  t.mock.timers.tick(60000); await flush(); assert.equal(batches.length, 0)
+  doc.hidden = false; doc.dispatchEvent(new Event('visibilitychange')); await flush()
+  t.mock.timers.tick(6000); await flush()
+  assert.deepEqual(batches.map(ids => ids.length), [20, 2])
+  assert.equal(new Set(batches.flat()).size, 22)
+  assert.equal(settlements, 2)
+  t.mock.timers.tick(60000); await flush(); assert.equal(batches.length, 2)
+  delayed = Promise.withResolvers()
+  const old = history.read()
+  ownerB = true; form.user.value = 'other'; await flush()
+  delayed.resolve({ items: pending, next: 'stale', hasHistory: true }); await old
+  assert.deepEqual(history.items.value, []); assert.equal(history.next.value, null)
+  deny = true; await history.read(); assert.equal(history.expired.value, true)
+  assert.deepEqual(history.items.value, []); assert.equal(history.loaded.value, false)
+})
+
 test('refund language follows the spendable return recorded by the ledger', () => {
   const task = { status: 'failed', chargedCredits: 13, restoredCredits: null }
+  const once = { ...task, fundingSource: 'generate_once', chargedCredits: 0 }
+  assert.equal(returnMessage(once), null)
+  assert.match(returnMessage({ ...once, restoredCredits: 0 }), /reservation for this attempt was released/)
+  assert.equal(returnMessage({ ...once, status: 'needs_review', restoredCredits: 0 }), null)
   assert.match(returnMessage(task), /not been confirmed/)
   assert.match(returnMessage({ ...task, restoredCredits: 0 }), /0 spendable/)
   assert.match(returnMessage({ ...task, restoredCredits: 7 }), /7 spendable/)
@@ -373,4 +444,57 @@ for (const statusCode of [412, 428]) test(`HTTP ${statusCode} refreshes the quot
   assert.equal(keys.length, 1); assert.equal(form.assetId.value, 'img_a'); assert.equal(form.pending.value.key, keys[0])
   assert.match(form.error.value, /confirm again/i); assert.equal(form.access.value.creditCost, 14)
   await form.start(); assert.deepEqual(keys, [keys[0], keys[0]]); assert.deepEqual(tags, [allow.quoteTag, current.quoteTag]); assert.equal(uploads.length, 1)
+})
+
+
+test('Checkout waits for a purchase click, reuses its key after cancellation, and ignores a response after account change', async () => {
+  const requests = [], navigations = []
+  const storage = new Map()
+  const request = (path, options) => {
+    if (path === '/api/video/access') return allow
+    assert.equal(path, '/api/billing/checkout')
+    return new Promise(resolve => requests.push({ options, resolve }))
+  }
+  const p = page(request, { storage, owner: null, additional: useBillingCheckout })
+  const original = globalThis.navigateTo
+  globalThis.navigateTo = url => navigations.push(url)
+  try {
+    const intent = { templateSlug: 'christmas-snow-effect' }
+    await p.extra.openCheckout(intent)
+    p.form.user.value = 'buyer'
+    await flush()
+    assert.equal(requests.length, 0)
+    const first = p.extra.openCheckout(intent)
+    await p.extra.openCheckout(intent)
+    await flush()
+    assert.equal(requests.length, 1)
+    const result = { success: true, data: { orderId: 'order', checkoutUrl: 'https://checkout.stripe.com/c/pay/fixture' } }
+    requests[0].resolve(result)
+    await first
+    const resumed = p.extra.openCheckout(intent)
+    await flush()
+    assert.equal(requests[1].options.headers['Idempotency-Key'], requests[0].options.headers['Idempotency-Key'])
+    p.form.user.value = 'other'
+    requests[1].resolve(result)
+    await resumed
+    assert.deepEqual(navigations, [result.data.checkoutUrl])
+    assert.equal(p.extra.message.value, '')
+  } finally { p.close(); globalThis.navigateTo = original }
+})
+
+test('a recovered paid photo at zero Credits only starts after an explicit entitlement confirmation', async t => {
+  const posts = []
+  const purchase = { orderId: 'paid-order', state: 'available', taskId: null, imageRequired: true, originalImageId: 'img_paid',
+    image: { id: 'img_paid', mimeType: 'image/png', sizeBytes: 1024 }, resumeKey: null }
+  const { form, close } = page(async (path, options) => {
+    if (path === '/api/video/access') return { ...allow, enabled: false, reason: 'insufficient_credits', availableCredits: 0, purchase }
+    if (path === '/api/video/generations') { posts.push(options.body); return { id: 'gen_paid' } }
+    if (path === '/api/video/generations/gen_paid') return result('gen_paid')
+    assert.fail(path)
+  })
+  t.after(close); await flush()
+  assert.equal(form.assetId.value, 'img_paid'); assert.equal(posts.length, 0)
+  await form.start({ fundingSource: 'credits' }); assert.equal(posts.length, 0)
+  await form.start({ fundingSource: 'generate_once', entitlementId: purchase.orderId })
+  assert.deepEqual(posts, [{ templateSlug: 'christmas-snow-effect', imageAssetId: 'img_paid', fundingSource: 'generate_once', entitlementId: 'paid-order' }])
 })

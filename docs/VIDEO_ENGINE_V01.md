@@ -4,13 +4,15 @@ AI Christmas Snow Effect v1 在 `/templates/christmas-snow-effect` 接受一张�
 
 Cinematic Portrait v1 在 `/templates/cinematic-portrait` 复用同一链路。首次真实调用的授权、按原键恢复、成本对账和成片审查见 [Cinematic Portrait 单次 Preview 测试](CINEMATIC_PORTRAIT_SMOKE.md)。后续同模型模板可参照[模板新增指南](VIDEO_TEMPLATE_GUIDE.md)。
 
+单次订单对应 `video_generations.entitlement_order_id`。`submission_unknown`、`needs_review` 和 `storing` 继续占用权益。`video:review` 沿既有证据和租约完成原任务或终态失败结算。成功提交同时关联输出资产和 `generation_entitlements.consumed_generation_id`。供应商成本仍以 Attempt 为单位记录。
+
 ## 从模板到作品
 
 | 环节 | 入口与职责 |
 | --- | --- |
 | 模板与定价 | `shared/templates.ts` 配置公开展示与销售覆盖值。`server/templates/private.ts` 绑定一个 `providerModelId`、一项 `image-asset` 输入和私有提示词。Template Core 校验输入、模型能力和时长，并生成快照。 |
 | 模型与供应商 | `packages/video-core/src/catalog.ts` 组装注册表。`ModelRegistry` 将逻辑模型与供应商执行入口关联。`ProviderRegistry` 以供应商 ID 和适配器版本作为键。Web 只解析目标，带凭证的适配器在 Video Worker 内执行。 |
-| 上传与创建 | `POST /api/video/assets?template=christmas-snow-effect` 接收原始图片，返回 `assetId`。`POST /api/video/generations` 接收 `templateSlug`、`imageAssetId` 和 `Idempotency-Key` 请求头，新请求还须提供 `If-Match` 报价标记。Clerk 会话确定所有者。服务端解析价格、检查资产，D1 在同一事务内预占预算、扣测试 Credits 并写 Outbox。 |
+| 上传与创建 | `POST /api/video/assets?template=christmas-snow-effect` 接收原始图片，返回 `assetId`。`POST /api/video/generations` 接收 `templateSlug`、`imageAssetId` 和 `Idempotency-Key` 请求头，新请求还须提供 `If-Match` 报价标记。Clerk 会话确定所有者。服务端解析价格、检查资产，D1 在同一批次校验预算与资产、占用单次订单权益或扣可花 Credits，并写入任务与 Outbox。两种资金来源共用后续步骤。 |
 | 调度与推理 | Queue 消费者根据 D1 状态和租约认领任务，先记录提交意图，再带临时输入 URL 提交。后续消息查询已保存的 Request ID。Cron 每分钟补发到期事件。 |
 | 存储与读取 | 收到有效模型结果后分段下载 MP4 到私有 R2，登记资产和成功状态。`GET /api/video/generations`、`GET /api/video/generations/:id` 和 `GET /api/video/assets/:id` 检查所有者。视频支持单段或后缀 Range 和 `?download=1`。 |
 
@@ -77,7 +79,7 @@ Preview Web 构建时需要同时提供该环境的 `NUXT_PUBLIC_CLERK_PUBLISHAB
 
 **素材保留。** 平台接受静态 JPEG、PNG、WebP，每张最多 10 MiB、每边最多 8192 像素、总计最多 2400 万像素。圣诞模板绑定的 Standard 模型还要求两边至少 300 像素、宽高比 0.4 至 2.5。新任务可使用上传后 24 小时内的图片。执行中和待复核的任务继续保留其图片，终态后按原到期时间清理。所有者可通过 `DELETE /api/video/assets/:id` 删除空闲输入，正在使用时返回 `409`。HMAC-SHA256 读取链接绑定站点、资产、任务和两小时的有效期。fal 请求设置 `X-Fal-Store-IO: 0` 和 24 小时的生成对象生命周期偏好。模型部署方另行管理的存储和日志需要单独核实。[fal 数据保留](https://fal.ai/docs/documentation/model-apis/media-expiration) · [fal 请求删除范围](https://fal.ai/docs/platform-apis/v1/models/requests/payloads)
 
-**媒体保存。** fal 媒体策略允许 `fal.media`、`v2.fal.media`、`v3.fal.media`、`v3b.fal.media` 的 `/files/` 路径，以及 `storage.googleapis.com/falserverless/`。Worker 匿名读取 HTTPS 文件，每次跳转重新校验，默认最多三跳、50 秒和 64 MiB。已知 HTTP 长度使用 `FixedLengthStream`，未知长度按 5 MiB 分片暂存。校验 MP4 结构、实际大小及 SHA-256 后，条件写入固定作品键。D1 登记完成后，用户通过同源私有 Asset 接口播放或下载。[Step 5 实现与验收](reviews/STEP5_REMOTE_VIDEO_OUTPUT.md)
+**媒体保存。** fal 媒体策略允许 `fal.media`、`v2.fal.media`、`v3.fal.media`、`v3b.fal.media` 的 `/files/` 路径，以及 `storage.googleapis.com/falserverless/`。Worker 匿名读取 HTTPS 文件，每次跳转重新校验，默认最多三跳、50 秒和 64 MiB。identity 响应的 `Content-Length` 与实际读数严格核对，并使用 `FixedLengthStream` 暂存。缺少该头或 Fetch 返回解码后的 gzip、br、deflate 正文时，按 5 MiB 分片暂存并逐块限制实际大小。fal `file_size` 作为参考值，差异产生 `video_provider_size_mismatch` 结构化告警。校验 MP4 结构、实际大小及 SHA-256 后，条件写入固定作品键。写入成功后以 R2 HEAD 的实测大小登记 D1，所有者通过同源私有 Asset 接口播放或下载。已有输出的恢复复核对象身份、字节上限与校验和。[Step 5 实现与验收](reviews/STEP5_REMOTE_VIDEO_OUTPUT.md)
 
 **失败处理。** 提交结果不明时，任务进入 `submission_unknown` 后按上游证据恢复或复核。若 fal 明确拒绝提交，原账本处理返还。已受理任务沿用原 Request ID 获取结果。Worker 的查询退避上限为 60 秒，最多查询 96 次，任务时限为 90 分钟。存储窗口为 10 分钟，默认最多尝试下载或写入 6 次。完整对象可在次数或窗口耗尽后补办登记。持续缺失、归属冲突和不可恢复的输出进入 `needs_review`，由运营按 Task ID、Request ID 和账单复核。
 

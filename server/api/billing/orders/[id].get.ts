@@ -3,12 +3,13 @@
  *
  * - Authenticated local user only (Clerk session via ensureLocalUser).
  * - Returns only local order id + local lifecycle status.
- * - Never contacts Creem; never derives state from URL query values.
+ * - Never contacts the processor; never derives state from URL query values.
  */
 import { and, eq } from 'drizzle-orm'
 import type { BillingOrderStatusResponse } from '../../../types/api'
 import { runDatabaseOperation } from '../../../database/client'
 import { billingOrders } from '../../../database/schema'
+import { findTemplatePurchase } from '../../../services/billing/template-purchase'
 import { ensureLocalUser } from '../../../services/users'
 import {
   handleApiEnvelopeError,
@@ -46,6 +47,9 @@ export default defineEventHandler(
           .select({
             id: billingOrders.id,
             status: billingOrders.status,
+            provider: billingOrders.provider,
+            snapshot: billingOrders.productSnapshot,
+            fulfilledAt: billingOrders.fulfilledAt,
           })
           .from(billingOrders)
           .where(
@@ -67,11 +71,18 @@ export default defineEventHandler(
         }
       }
 
+      const slug = order.snapshot?.productType === 'single_generation' ? order.snapshot.templateSlug : undefined
+      const purchase = order.provider === 'stripe' && slug
+        ? await runDatabaseOperation(event, db => findTemplatePurchase(db, localUser.id, slug, order.id)) : null
       return {
         success: true,
         data: {
           orderId: order.id,
+          ...(purchase ? { generationState: purchase.state } : {}),
           status: order.status,
+          fulfillment: order.provider === 'creem' ? 'legacy' : order.fulfilledAt ? 'fulfilled' : 'pending',
+          productType: order.snapshot?.productType ?? null,
+          templateSlug: order.snapshot?.productType === 'single_generation' ? order.snapshot.templateSlug ?? null : order.snapshot?.returnTemplateSlug ?? null,
         },
       }
     }

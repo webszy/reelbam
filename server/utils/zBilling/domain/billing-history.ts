@@ -32,6 +32,8 @@ const DISPLAY_REFERENCE_PREFIX = 'DC-'
 const DISPLAY_REFERENCE_TAIL = 8
 
 export interface BillingHistoryPaymentInput {
+  productType?: string | null
+  provider?: 'creem' | 'stripe'
   id: string
   userId: string
   productName: string
@@ -456,6 +458,7 @@ function mapPaymentRefund(
 
 function mapPaymentDetails(
   input: {
+    provider?: 'creem' | 'stripe'
     id: string
     product: string
     amountCents: number
@@ -480,7 +483,7 @@ function mapPaymentDetails(
     status: input.status,
     orderedAt: input.orderedAt,
     paidAt: input.paidAt,
-    processorName: BILLING_HISTORY_PROCESSOR_NAME,
+    processorName: input.provider === 'stripe' ? 'Stripe' : BILLING_HISTORY_PROCESSOR_NAME,
     credits,
     refund,
   }
@@ -519,7 +522,7 @@ function mapOwnedPaymentRow(
   const currency = input.currency.toUpperCase()
   const orderedAt = createdAt.toISOString()
   const paidAtIso = paidAt ? paidAt.toISOString() : null
-  const credits = mapPaymentCredits(input.status, input.id, ownerUserId, grants)
+  const credits = input.productType === 'single_generation' ? { state: 'none' as const } : mapPaymentCredits(input.status, input.id, ownerUserId, grants)
   if (credits === false) {
     return false
   }
@@ -530,6 +533,7 @@ function mapOwnedPaymentRow(
   const details = mapPaymentDetails(
     {
       id: input.id,
+      provider: input.provider,
       product,
       amountCents: input.amount,
       currency,

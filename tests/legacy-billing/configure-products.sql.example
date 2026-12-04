@@ -1,0 +1,20 @@
+-- Replace NULL with the quoted Creem product ID for this environment only.
+-- Each populated row enables its price. Blank rows leave existing mappings alone.
+WITH mapping(product_key, price_code, creem_id) AS (VALUES
+  ('credits_starter', 'credit_pack_50_usd', NULL),
+  ('credits_creator', 'credit_pack_100_usd', NULL),
+  ('credits_studio', 'credit_pack_300_usd', NULL),
+  ('generation_199', 'generation_199', NULL),
+  ('generation_299', 'generation_299', NULL),
+  ('generation_399', 'generation_399', NULL),
+  ('generation_499', 'generation_499', NULL),
+  ('generation_699', 'generation_699', NULL),
+  ('generation_999', 'generation_999', NULL)
+)
+UPDATE billing_prices
+SET provider_product_id = trim(mapping.creem_id), active = 1, updated_at = unixepoch()
+FROM mapping
+WHERE billing_prices.code = CASE WHEN EXISTS (SELECT 1 FROM billing_prices p WHERE p.code = mapping.price_code)
+  THEN mapping.price_code ELSE mapping.product_key END
+  AND billing_prices.provider = 'creem'
+  AND nullif(trim(mapping.creem_id), '') IS NOT NULL;

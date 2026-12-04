@@ -4,6 +4,16 @@
 
 ## 1. 配置本地凭证和开关
 
+### 仅验证 Clerk 身份
+
+在 Web `.dev.vars` 使用同一 Clerk 开发实例的公钥和服务端密钥，将 `APP_URL` 与 `NUXT_PUBLIC_SITE_URL` 指向实际回环端口。在 Web 和 Video 两端设置 `LOCAL_VIDEO_GUEST=false`、`ENABLE_REAL_VIDEO_GENERATION=false`，Web 两个 Stripe 支付开关均为 `false`。运行 `pnpm build:local:auth`，再用 `pnpm video:dev --port 3001` 启动本地双 Worker（端口按配置替换）。此构建显式包含 Clerk 模块，使用 Web Worker 的运行时密钥。在同一构建上运行 `pnpm test:auth` 可用临时 D1、R2 和离线 Clerk fixture 验证 Session 和所有权。
+
+### 本机免登录、零 Credits 模式
+
+使用 `pnpm video:local:init`、`pnpm build` 和 `pnpm video:dev` 启动本地双 Worker。若 Nuxt 已占用 3000，可将 Web `.dev.vars` 中的 `APP_URL` 和 `NUXT_PUBLIC_SITE_URL` 设为 `http://localhost:3001`，然后运行 `pnpm video:dev --port 3001`。在这个端口打开 `/templates/christmas-snow-effect`。
+
+在两个本地 `.dev.vars` 中设置 `LOCAL_VIDEO_GUEST=true` 和 `GENERATION_TEST_USER_IDS=local-video-guests`。该模式无需配置 Clerk 或发放测试 Credits。每个浏览器通过 HttpOnly Cookie 持有独立的本地作品库，服务端冻结 0 Credits 报价。清除 Cookie 后会建立新的作品库。真实生成仍需下文的 fal 凭证、两端推理开关及预算，5 秒视频的供应商费用由 fal 账户承担。选择图片后点击 **Upload image**，再点击 **Generate in development · 0 Credits**。完成后按第 7 步关闭真实生成。
+
 从项目根目录执行。三个真实配置文件均由 Git 忽略。已有环境文件由维护者在本机编辑。
 
 ```sh
@@ -22,8 +32,8 @@ APP_URL=http://localhost:3000
 NUXT_PUBLIC_SITE_URL=http://localhost:3000
 NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY=
 NUXT_CLERK_SECRET_KEY=
-NUXT_CREEM_PAYMENT_ENABLED=false
-NUXT_PUBLIC_CREEM_PAYMENT_ENABLED=false
+NUXT_STRIPE_PAYMENT_ENABLED=false
+NUXT_PUBLIC_STRIPE_PAYMENT_ENABLED=false
 ENABLE_REAL_VIDEO_GENERATION=false
 GENERATION_TEST_ONLY=true
 GENERATION_TEST_USER_IDS=
@@ -133,30 +143,4 @@ localdb --command "SELECT g.id,g.status,g.estimated_cost_micros,a.acceptance_sta
 
 ## 首次真实生成记录
 
-| 字段 | 值 |
-| --- | --- |
-| Template Slug | christmas-snow-effect |
-| Model | Kling 2.5 Turbo Standard |
-| Provider | fal.ai |
-| Input Transport | base64 |
-| Input Asset ID | |
-| Input Image Size | |
-| ReelBam Task ID | |
-| Provider Request ID | |
-| Estimated Cost | USD 0.21（5 秒公开报价） |
-| Actual Provider Cost | |
-| Credits Consumed | |
-| Queue Duration | |
-| Inference Duration | |
-| Download Duration | |
-| Persistence Duration | |
-| Total Duration | |
-| Output Asset ID | |
-| Video Size | |
-| Video Duration | |
-| Video Resolution | |
-| Playback Result | |
-| Download Result | |
-| Task Recovery Result | |
-| My Creations Result | |
-| Quality Evaluation | |
+2026-12-04，本地开发访客以 Base64 输入完成 Christmas Snow Effect 的一次真实 fal 推理。首次下载通过解码验证，初次转存因 fal 文件大小声明与 HTTP 实测差异进入 `needs_review`。Phase 8.4 使用原 Request ID 和 `video:review recover` 完成入库。完整流程、费用与播放结果见[首次真实任务验收记录](reviews/PHASE8_4_OUTPUT_RECOVERY.md)。

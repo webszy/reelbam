@@ -8,16 +8,21 @@ import {
 } from './types'
 
 const props = withDefaults(defineProps<{
+  onceState?: 'available' | 'reserved' | 'consumed' | 'confirming' | 'pending'
+  onceDisabled?: boolean
+  creditsDisabled?: boolean
   creditsCost: number
   creditsAvailable?: boolean
   singlePrice: SingleGenerationPriceConfig | null
   user?: GeneratorUserContext
   hasReadyImage: boolean
+  guestImageSelected?: boolean
   state: GeneratorLifecycleState
   closed?: boolean
   busy?: boolean
 }>(), {
   user: undefined,
+  onceState: undefined,
   creditsAvailable: true,
   busy: false,
 })
@@ -44,7 +49,7 @@ const hasSufficientCredits = computed(() =>
 )
 
 const secondaryTitle = computed(() =>
-  props.closed || !props.user || hasSufficientCredits.value ? 'Generate with credits' : 'Buy credits',
+  (props.closed || !props.user || userCredits.value === null || hasSufficientCredits.value) ? 'Generate with credits' : 'Buy credits',
 )
 
 const secondaryBalanceText = computed(() => {
@@ -56,10 +61,11 @@ const secondaryBalanceText = computed(() => {
   return `Balance: ${userCredits.value} ${userCredits.value === 1 ? 'Credit' : 'Credits'}`
 })
 
-const inputLocked = computed(() => props.closed || !props.user || !props.hasReadyImage || props.busy)
+const signInForImage = computed(() => props.user?.isAuthenticated === false && props.guestImageSelected)
+const inputLocked = computed(() => props.busy || !props.user || (!signInForImage.value && (props.closed || !props.hasReadyImage)))
 
 function handleSinglePurchase() {
-  if (!props.user || inputLocked.value || !singleAvailable.value) return
+  if (!props.user || inputLocked.value || props.onceDisabled || (!props.onceState && !singleAvailable.value)) return
   if (!props.user.isAuthenticated) {
     emit('sign-in', 'single_purchase')
     return
@@ -68,7 +74,7 @@ function handleSinglePurchase() {
 }
 
 function handleCreditsAction() {
-  if (!props.user || inputLocked.value || !props.creditsAvailable) return
+  if (!props.user || inputLocked.value || props.creditsDisabled || !props.creditsAvailable) return
   if (!props.user.isAuthenticated) {
     emit('sign-in', 'buy_credits')
     return
@@ -112,21 +118,21 @@ function handleCreditsAction() {
       <button
         type="button"
         class="action-btn action-btn--primary"
-        :disabled="inputLocked || !singleAvailable"
+        :disabled="inputLocked || onceDisabled || (!onceState && !singleAvailable)"
         @click="handleSinglePurchase"
       >
         <span class="btn-top-line">
-          <span class="btn-label">Generate once</span>
-          <span class="btn-amount">{{ singleAvailable ? formattedPrice : 'Unavailable' }}</span>
+          <span class="btn-label">{{ onceState === 'available' ? 'Confirm generation' : onceState === 'pending' || onceState === 'confirming' ? 'Payment confirming' : onceState === 'reserved' ? 'Generation reserved' : onceState === 'consumed' ? 'Generation complete' : 'Generate once' }}</span>
+          <span class="btn-amount">{{ onceState ? '' : singleAvailable ? formattedPrice : 'Unavailable' }}</span>
         </span>
-        <span class="btn-helper">{{ closed ? 'Purchases closed' : 'One-time payment' }}</span>
+        <span class="btn-helper">{{ signInForImage ? 'Sign in to continue' : onceState === 'available' ? 'Use your paid entitlement' : onceState ? 'Existing order' : closed ? 'Purchases closed' : 'One-time payment' }}</span>
       </button>
 
       <!-- Secondary Button: Generate with credits (or Buy credits when insufficient) -->
       <button
         type="button"
         class="action-btn action-btn--secondary"
-        :disabled="inputLocked || !creditsAvailable"
+        :disabled="inputLocked || creditsDisabled || !creditsAvailable"
         @click="handleCreditsAction"
       >
         <span class="btn-top-line">

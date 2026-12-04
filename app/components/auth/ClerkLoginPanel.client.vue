@@ -19,6 +19,14 @@ const callback = ref<'idle' | 'working' | 'failed'>('idle')
 const starting = ref(false)
 const error = ref('')
 const ready = computed(() => isLoaded.value && !!clerk.value && !!signIn.value && !!signUp.value)
+const loadingDelayed = ref(false)
+watch(ready, (loaded, _, onCleanup) => {
+  loadingDelayed.value = false
+  if (loaded) return
+  const timer = window.setTimeout(() => { loadingDelayed.value = true }, 15000)
+  onCleanup(() => window.clearTimeout(timer))
+}, { immediate: true })
+function retryLoading() { window.location.reload() }
 const onCallback = computed(() => step.value === '#/create/sso-callback' || step.value === '#/sso-callback')
 const showRestart = computed(() => (onCallback.value && callback.value === 'failed')
   || (expired.value && (step.value === '#/create/protect-check' || step.value === '#/create/continue/protect-check')))
@@ -70,7 +78,11 @@ async function restartGoogle() {
 }
 </script>
 <template>
-  <p v-if="!ready || (onCallback && callback === 'working')" role="status">Loading sign in…</p>
+  <section v-if="loadingDelayed && !ready" class="notice w-96 max-w-full space-y-4 bg-white p-6 pr-12" role="status">
+    <p>Sign in is taking longer than expected. Check your connection and try again.</p>
+    <UButton @click="retryLoading">Reload sign in</UButton>
+  </section>
+  <p v-else-if="!ready || (onCallback && callback === 'working')" role="status">Loading sign in…</p>
   <section v-else-if="!isSignedIn && showRestart" class="notice w-96 max-w-full space-y-4 bg-white p-6 pr-12">
     <p>{{ error || 'Your Google verification expired. Sign in again to start a new verification.' }}</p>
     <UButton :loading="starting" @click="restartGoogle">Continue with Google</UButton>

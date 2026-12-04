@@ -2,6 +2,8 @@
 
 Cinematic Portrait v1 是一个配置示例。它把一张用户图片交给一个固定的 ProviderModel。下一张使用同一模型、同一输入结构的模板可以复用上传接口、映射器、队列、账本和存储。以下路径均相对于仓库根目录。
 
+公开模板允许访客在浏览器预览本地图片。选图后的 Generate 打开现有 Clerk 弹窗，模板通过 15 分钟的 IndexedDB 草稿跨回跳恢复图片。登录后重新读取个人余额和模板资格，用户可显式上传，也可在确认生成时提交已选图片。单次权益与模板版本、模型和解析参数绑定。变更配置前应清点尚未消费的订单，并为已付款用户准备原版本执行或人工处理。圣诞模板的时长及模型参数来自模板定义。
+
 | 项目 | 修改位置与验收方式 |
 | --- | --- |
 | 1. ID 与 Slug | 在公开目录增加稳定、唯一的 `id` 和 URL 友好的 `slug`。私有配置的 `templateId`、`slug` 与之逐字一致，`templateVersion` 从 1 起。动态路由自动提供 `/templates/{slug}`。Cinematic Portrait 的两项标识都是 `cinematic-portrait`。[公开目录](../shared/templates.ts) · [私有定义](../server/templates/private.ts) |
@@ -20,6 +22,8 @@ Cinematic Portrait v1 是一个配置示例。它把一张用户图片交给一�
 输入传输能力由私有 ProviderModel 声明。Kling Standard 的路由 revision 3 支持本地 `base64`，缺少声明的历史快照或 Pro 在此模式下会被拒绝。模板只接收 Asset ID。新增模板时用 HTTP fixture 对照两种输入的固定模型参数。[首次本地生成](LOCAL_REAL_VIDEO_GENERATION.md)
 
 圣诞模板使用 `christmas-snow-effect` 作为公开与私有 ID，`shortName` 供卡片使用。独立封面位于 `public/assets/templates/christmas-snow-effect/poster.jpg`。审核样片后将 MP4 放在同目录并填写第 8 项字段。
+
+本机免登录测试共用模板的私有参数、模型与成本规则，服务端为开发访客冻结 0 Credits 报价。正式目录维护模板零售价。配置及单次真实推理流程见[本机测试指南](LOCAL_REAL_VIDEO_GENERATION.md)。
 
 本地可运行 `pnpm test:template`、`pnpm test:unit`、`pnpm test:video-engine`。在 `workers/video-worker/test/engine-roundtrip.test.mjs` 已有的模板参数表中加入新配置，令公开 API、请求映射、扣费、恢复和私有成片路径一并经过本地回归。带系统 Chrome 与 Playwright 的环境再运行 `pnpm test:video-browser`。[端到端用例](../workers/video-worker/test/engine-roundtrip.test.mjs)
 

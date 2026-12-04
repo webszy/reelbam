@@ -10,7 +10,7 @@
 | --- | --- |
 | `app/` | Nuxt 页面负责路由、SEO 和组合。展示组件接收公开 props，向上发出用户意图。浏览器只调用同源 ReelBam HTTP 接口。 |
 | `shared/` | 放公开页面类型、模板目录、零售价、SEO 和纯函数。进入这里的内容应允许直接交给访客。 |
-| `server/` | 校验会话、同源请求、输入和所有权，调用应用服务，按对应 HTTP 协议映射响应。私有模板和 Creem 验签均在服务端。 |
+| `server/` | 校验会话、同源请求、输入和所有权，调用应用服务，按对应 HTTP 协议映射响应。私有模板和 Stripe 验签均在服务端。 |
 | `packages/video-contracts` | 根导出供两端使用，`/internal` 提供执行快照和内部合同。 |
 | `packages/video-core` | 向下依赖合同与公开零售价，负责 Provider、Model、ProviderModel、Mapper、成本及状态转换。保持框架无关。 |
 | `packages/template-core` | 使用合同和 Video Core 校验、解析并编译单步模板。 |

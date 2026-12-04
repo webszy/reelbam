@@ -50,7 +50,7 @@ test('V1 migration and repeated catalog seeds preserve a spent legacy grant, its
   ]
   const originalHistory = history()
   sqlite.exec(`BEGIN; ${readSql('drizzle/0004_v1_pricing.sql')} COMMIT;`)
-  const seed = readSql('database/catalog.sql')
+  const seed = readSql('tests/legacy-billing/catalog.sql')
   sqlite.exec(seed)
   const rows = sqlite.prepare(`SELECT p.code, p.name, p.product_kind, r.amount, r.currency, r.active, r.provider_product_id, e.quantity, e.duration_days
     FROM billing_products p JOIN billing_prices r ON r.product_id = p.id
@@ -71,7 +71,7 @@ test('V1 migration and repeated catalog seeds preserve a spent legacy grant, its
       duration_days: product.productType === 'credit_pack' ? product.validityDays : null,
     })
   }
-  const mappings = readSql('database/configure-products.sql.example')
+  const mappings = readSql('tests/legacy-billing/configure-products.sql.example')
   sqlite.prepare(mappings.replace("'credit_pack_100_usd', NULL", "'credit_pack_100_usd', ?")).run('test-creator-mapping')
   sqlite.exec(mappings)
   sqlite.exec(seed)
@@ -110,9 +110,9 @@ for (const layout of ['deployed price codes', 'product keys'] as const) {
     const before = identities()
     const orders = sqlite.prepare('SELECT * FROM billing_orders ORDER BY id').all()
     sqlite.exec(`BEGIN; ${readSql('drizzle/0004_v1_pricing.sql')} COMMIT;`)
-    sqlite.exec(readSql('database/catalog.sql'))
-    sqlite.exec(readSql('database/configure-products.sql.example'))
-    sqlite.exec(readSql('database/catalog.sql'))
+    sqlite.exec(readSql('tests/legacy-billing/catalog.sql'))
+    sqlite.exec(readSql('tests/legacy-billing/configure-products.sql.example'))
+    sqlite.exec(readSql('tests/legacy-billing/catalog.sql'))
     assert.deepEqual(identities(), before)
     assert.deepEqual(sqlite.prepare('SELECT * FROM billing_orders ORDER BY id').all().map(row => ({ ...row })), orders.map(row => ({ ...row, product_snapshot: null })))
     assert.deepEqual(sqlite.prepare('PRAGMA foreign_key_check').all(), [])

@@ -1,13 +1,14 @@
 import type { ModuleOptions } from '@clerk/nuxt'
 import { fileURLToPath } from 'node:url'
 
-const clerkConfigured = Boolean(process.env.NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim() && process.env.NUXT_CLERK_SECRET_KEY?.trim())
+const clerkConfigured = process.env.REELBAM_CLERK_BUILD === '1'
+  || Boolean(process.env.NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY?.trim() && process.env.NUXT_CLERK_SECRET_KEY?.trim())
 const clerkModule: [string, ModuleOptions] = ['@clerk/nuxt', {
   signInUrl: '/login',
   signInFallbackRedirectUrl: '/',
   signUpFallbackRedirectUrl: '/',
 }]
-const creemPaymentEnabled = process.env.NUXT_CREEM_PAYMENT_ENABLED === 'true'
+const stripePaymentEnabled = process.env.NUXT_STRIPE_PAYMENT_ENABLED === 'true'
 export default defineNuxtConfig({
   compatibilityDate: '2026-07-24',
   devtools: { enabled: true },
@@ -26,12 +27,12 @@ export default defineNuxtConfig({
     },
   },
   runtimeConfig: {
-    creemPaymentEnabled,
+    stripePaymentEnabled,
     wrangler: { configPath: './wrangler.jsonc', persistDir: './.wrangler/state/v3' },
     clerk: { secretKey: '' },
     public: {
       siteName: 'ReelBam', siteUrl: 'http://localhost:3000', siteDescription: 'Explore AI video templates and create videos with ReelBam.',
-      clerkConfigured, creemPaymentEnabled, generatorPreview: process.env.NODE_ENV === 'development',
+      clerkConfigured, stripePaymentEnabled, generatorPreview: process.env.NODE_ENV === 'development',
       clerk: { publishableKey: '' },
     },
   },

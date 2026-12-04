@@ -3,6 +3,7 @@ import type { InternalGenerationStatus, JsonObject, RouteSnapshot } from '@reelb
 import type { GenerationInput } from '@reelbam/video-contracts'
 import type { CreditQuoteSnapshot } from '../credits/contract.ts'
 import type { Database } from '../client.ts'
+import { generationEntitlements } from '../schema/billing.ts'
 import { videoAssets, videoAttempts, videoGenerations, videoOutbox, videoProviderCosts } from '../schema/video.ts'
 import { commitVideoBatch, type VideoBatchResult } from './batch.ts'
 import { messagePayload, submitKey, VIDEO_STEP_ID, videoMessage, type VideoOutboxEventType } from './protocol.ts'
@@ -145,6 +146,7 @@ export interface NewGenerationRow {
   readonly userId: string
   readonly idempotencyKey: string
   readonly canonicalInput: GenerationInput
+  readonly entitlementOrderId?: string
   readonly canonicalHash: string
   readonly route: RouteSnapshot
   readonly quote: CreditQuoteSnapshot
@@ -155,10 +157,12 @@ export interface NewGenerationRow {
 
 export function generationInsert(database: Database, row: NewGenerationRow) {
   const booking = row.booking
+  const orderId = row.entitlementOrderId
   return database.insert(videoGenerations).values({
     id: row.id,
     userId: row.userId,
     idempotencyKey: row.idempotencyKey,
+    entitlementOrderId: orderId,
     canonicalInputHash: row.canonicalHash,
     canonicalInput: JSON.parse(JSON.stringify(row.canonicalInput)) as GenerationInput,
     routeSnapshotVersion: row.route.schemaVersion,
@@ -170,16 +174,49 @@ export function generationInsert(database: Database, row: NewGenerationRow) {
     referenceVideoAssetId: row.canonicalInput.mode === 'reference-to-video' ? row.canonicalInput.referenceVideoAssetId : null,
     status: 'queued',
     ...(booking ? { templateId: booking.templateId, templateSlug: booking.templateSlug, templateTitle: booking.templateTitle,
-      templateVersion: booking.templateVersion, singlePriceCents: booking.singlePriceCents, retailCurrency: booking.retailCurrency,
+      templateVersion: booking.templateVersion, singlePriceCents: orderId ? sql`(select amount from billing_orders where id = ${orderId})` : booking.singlePriceCents,
+      retailCurrency: orderId ? sql`(select currency from billing_orders where id = ${orderId})` : booking.retailCurrency,
       estimatedCostMicros: booking.estimatedCostMicros } : {}),
     statusVersion: row.canonicalInput.mode !== 'text-to-video'
       ? sql`case when ${booking ? bookingAllowed(booking, row.now) : sql`1`}
+        and ${orderId ? entitlementAllows(row, orderId) : sql`1`}
         and exists (select 1 from video_assets where ${availableImage(row.userId, row.canonicalInput.imageAssetId, row.now)})
         then 1 else -1 end` : 1,
     deadlineAt: row.deadlineAt,
     createdAt: row.now,
     updatedAt: row.now,
   })
+}
+
+// Executed inside the INSERT. A stale or mismatched authorization fails the existing status_version CHECK.
+function entitlementAllows(row: NewGenerationRow, orderId: string) {
+  const input = row.route.input
+  if (!row.booking || input.mode !== 'image-to-video' || row.quote.creditAmount !== 0) return sql`0`
+  const parameters = JSON.stringify(input.parameters)
+  const scope = sql`json_extract(o.product_snapshot, '$.generation')`
+  const original = sql`json_extract(${scope}, '$.normalizedInputs.imageAssetId')`
+  return sql`exists (select 1 from generation_entitlements e join billing_orders o on o.id = e.order_id
+    where e.order_id = ${orderId} and o.user_id = ${row.userId} and o.provider = 'stripe'
+      and o.status = 'paid' and o.paid_at is not null and o.fulfilled_at is not null
+      and o.provider_paid_amount = o.amount and o.provider_order_id is not null and o.provider_checkout_id is not null
+      and e.consumed_generation_id is null and e.template_id = ${row.booking.templateId}
+      and json_extract(o.product_snapshot, '$.productType') = 'single_generation'
+      and json_extract(${scope}, '$.successfulGenerations') = 1
+      and json_extract(${scope}, '$.templateId') = e.template_id
+      and json_extract(${scope}, '$.templateVersion') = ${row.booking.templateVersion}
+      and json_extract(${scope}, '$.modelId') = ${input.modelId}
+      and coalesce(json_extract(${scope}, '$.providerModelId'), ${row.route.providerModelId}) = ${row.route.providerModelId}
+      and coalesce(json_extract(${scope}, '$.providerModelRevision'), ${row.route.revision}) = ${row.route.revision}
+      and json_extract(${scope}, '$.generationMode') = ${input.mode}
+      and json_type(${scope}, '$.resolvedParameters') = 'object'
+      and not exists (select key,type,value from json_each(${scope}, '$.resolvedParameters')
+        except select key,type,value from json_each(${parameters}))
+      and not exists (select key,type,value from json_each(${parameters})
+        except select key,type,value from json_each(${scope}, '$.resolvedParameters'))
+      and (${original} is null or ${original} = ${input.imageAssetId}
+        or not exists (select 1 from video_assets where id = ${original} and user_id = o.user_id and status = 'available'
+          and (expires_at is null or expires_at > ${secondsOf(row.now)}))
+        or exists (select 1 from video_generations prior where prior.entitlement_order_id = e.order_id and prior.status = 'failed')))`
 }
 
 export async function claimAttempt(
@@ -712,6 +749,8 @@ export async function insertOutputAndSucceed(
            and (a.expires_at is null or a.expires_at > ${seconds}))
          and not exists (select 1 from video_generations other where other.id != ${input.generationId}
            and other.output_asset_id = ${input.assetId})
+         and (entitlement_order_id is null or exists (select 1 from generation_entitlements e
+           where e.order_id = entitlement_order_id and e.consumed_generation_id is null))
          and exists (select 1 from video_credit_operations c where c.generation_id = ${input.generationId}
            and c.operation_type = 'consume' and c.status = 'completed' and c.intended_quantity = ${videoGenerations.quotedCredits})
          and exists (
@@ -742,6 +781,9 @@ export async function insertOutputAndSucceed(
         else -1
       end`,
     }).where(eq(videoGenerations.id, input.generationId)),
+    database.update(generationEntitlements).set({ consumedGenerationId: input.generationId })
+      .where(sql`${generationEntitlements.orderId} = (select entitlement_order_id from video_generations
+        where id = ${input.generationId} and user_id = ${input.userId} and status = 'succeeded')`),
     database.update(videoAttempts).set({
       recoveryMetadata: sql`json_remove(${videoAttempts.recoveryMetadata}, '$.remoteOutput')`,
       leaseOwner: null, leaseToken: null, leaseUntil: null, updatedAt: input.now,

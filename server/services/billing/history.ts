@@ -1,4 +1,4 @@
-import { and, count, desc, eq, inArray } from 'drizzle-orm'
+import { sql, and, count, desc, eq, inArray } from 'drizzle-orm'
 import type { BillingHistoryResponse } from '../../types/api'
 import { runDatabaseOperation, type Database } from '../../database/client'
 import {
@@ -42,6 +42,8 @@ export async function loadHistoryPreview(
         .select({
           id: billingOrders.id,
           userId: billingOrders.userId,
+          provider: billingOrders.provider,
+          productType: sql<string | null>`json_extract(${billingOrders.productSnapshot}, '$.productType')`,
           productName: billingOrders.productNameSnapshot,
           amount: billingOrders.amount,
           currency: billingOrders.currency,
@@ -154,6 +156,8 @@ export async function loadHistoryPage(
           .select({
             id: billingOrders.id,
             userId: billingOrders.userId,
+            provider: billingOrders.provider,
+            productType: sql<string | null>`json_extract(${billingOrders.productSnapshot}, '$.productType')`,
             productName: billingOrders.productNameSnapshot,
             amount: billingOrders.amount,
             currency: billingOrders.currency,

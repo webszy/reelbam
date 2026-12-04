@@ -17,7 +17,6 @@ async function download(output: GenerationOutput, context: OutputPersistenceCont
   trustedUrl: (url: string) => URL, request: typeof fetch) {
   if (!videoMime(output.contentType) || (output.fileSize !== undefined
     && (!Number.isSafeInteger(output.fileSize) || output.fileSize <= 0))) throw invalid()
-  if (output.fileSize !== undefined && output.fileSize > context.maximumFileSize) throw new OutputPersistenceError('output_too_large')
   function checked(value: string, base?: URL) {
     try {
       const url = trustedUrl(new URL(value, base).href)
@@ -45,14 +44,15 @@ async function download(output: GenerationOutput, context: OutputPersistenceCont
       if ([401, 403].includes(response.status)) throw new OutputPersistenceError('output_remote_denied')
       if (response.status === 429) throw new OutputPersistenceError('output_rate_limited')
       if (response.status >= 500) throw new OutputPersistenceError('output_source_unavailable')
+      const encoding = (response.headers.get('content-encoding') ?? 'identity').trim().toLowerCase()
       if (response.status !== 200 || !response.body || !videoMime(response.headers.get('content-type'))
-        || (response.headers.get('content-encoding') ?? 'identity').toLowerCase() !== 'identity') throw invalid()
+        || !['identity', 'gzip', 'br', 'deflate'].includes(encoding)) throw invalid()
       const raw = response.headers.get('content-length')
       const length = raw === null ? undefined : Number(raw)
       if (raw !== null && (!/^\d+$/.test(raw) || !Number.isSafeInteger(length) || !length)) throw invalid()
       if (length !== undefined && length > context.maximumFileSize) throw new OutputPersistenceError('output_too_large')
-      if (length !== undefined && output.fileSize !== undefined && length !== output.fileSize) throw new OutputPersistenceError('output_length_mismatch')
-      return { reader: response.body.getReader(), length }
+      // Fetch exposes decoded bytes. Only an identity transfer has a comparable body length.
+      return { reader: response.body.getReader(), httpContentLength: length, expectedBytes: encoding === 'identity' ? length : undefined }
     }
     catch (error) {
       await response.body?.cancel()
@@ -120,7 +120,7 @@ export async function persistRemoteVideo(bucket: VideoObjectBinding, context: Ou
   trustedUrl: (url: string) => URL, request = fetch) {
   const started = Date.now()
   const head = await headVideoObject(bucket, context.objectKey)
-  if (head) return { ...verifyRemoteObject(head, context, output.fileSize), recovered: true,
+  if (head) return { ...verifyRemoteObject(head, context), recovered: true,
     downloadDurationMs: 0, storageDurationMs: Date.now() - started }
   if (!bucket.get) throw new OutputPersistenceError('storage_unavailable')
   const controller = new AbortController()
@@ -138,7 +138,7 @@ export async function persistRemoteVideo(bucket: VideoObjectBinding, context: Ou
     const source = await download(output, context, controller.signal, trustedUrl, request)
       .finally(() => { downloadDurationMs += Date.now() - fetching })
     reader = source.reader
-    const length = source.length ?? output.fileSize
+    const length = source.expectedBytes
     const pump: Pump = async (write) => {
       for (;;) {
         controller.signal.throwIfAborted()
@@ -157,10 +157,15 @@ export async function persistRemoteVideo(bucket: VideoObjectBinding, context: Ou
       }
       if (length !== undefined && total !== length) throw new OutputPersistenceError('output_length_mismatch')
       inspector.finish()
+      if (output.fileSize !== undefined && output.fileSize !== total) {
+        console.warn(JSON.stringify({ event: 'video_provider_size_mismatch', generationId: context.generationId,
+          providerRequestId: context.providerRequestId, providerReportedSize: output.fileSize,
+          httpContentLength: source.httpContentLength ?? null, actualDownloadedSize: total }))
+      }
     }
     staging = true
-    if (source.length !== undefined && typeof FixedLengthStream !== 'undefined') {
-      await stageFixed(bucket, context.tempKey, source.length, pump, controller)
+    if (length !== undefined && typeof FixedLengthStream !== 'undefined') {
+      await stageFixed(bucket, context.tempKey, length, pump, controller)
     }
     else await stageMultipart(bucket, context.tempKey, pump)
     controller.signal.throwIfAborted()

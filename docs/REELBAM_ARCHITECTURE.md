@@ -1,17 +1,27 @@
 # ReelBam 当前架构
 
-2026-12-03 · Phase 8.2。Nuxt 在 Web Worker 中提供页面和短 HTTP 请求。Video Worker 使用独立队列执行单步生成。一个模板有一个稳定页面、一个搜索意图和一个确定的 ProviderModel。[当前进度](REELBAM_PROGRESS.md) · [接口合同](API_REFERENCE.md) · [验收记录](reviews/STEP7_5_ARCHITECTURE_CLEANUP.md)
+Phase 9.4。Nuxt 在 Web Worker 中提供页面和短 HTTP 请求。Video Worker 使用独立队列执行单步生成。一个模板有一个稳定页面、一个搜索意图和一个确定的 ProviderModel。[当前进度](REELBAM_PROGRESS.md) · [接口合同](API_REFERENCE.md) · [验收记录](reviews/STEP7_5_ARCHITECTURE_CLEANUP.md)
 
 ## 从一张图片到一项作品
 
 ```text
 浏览器 → Nuxt / Clerk → 报价、所有权验证、模板解析
-                     → D1 同批次写入任务、冻结价格、Credits 消费、Outbox
+                     → D1 同批次写入任务、冻结价格、单次权益占用或 Credits 扣账、Outbox
 Outbox → Queue → Video Worker → 持久化提交意图 → 供应商 → 原 Request ID
              ↑ Cron / DLQ                   ↓ 轮询、结果和实际成本证据
              └───────── D1 租约和状态机 ← 私有 R2 条件写入、SHA-256、MP4 校验
 浏览器 ← 同源私有媒体 / Range ← Web Worker ← D1 所有者、Output Asset、R2
 ```
+
+本地双 Worker 另有免登录测试入口。Web 在回环地址为每个浏览器签发 HttpOnly Cookie，将其摘要作为视频所有者。开发访客以 0 Credits 报价进入原有任务与账本事务；Video Worker 仍验证测试资格、模型和供应商预算。[本机测试配置](LOCAL_REAL_VIDEO_GENERATION.md)
+
+登录构建在服务端验证 Clerk session token。`users.clerk_user_id` 唯一关联一个内部 `users.id`，邮箱等资料可更新。Credits、订单、输入和输出资产、任务以内部 ID 归属，Provider Attempt 通过任务关联。登录只同步资料，初始可花余额由已有 grant 决定。Clerk 身份与旧本机访客作品库分别归属各自所有者。[身份验收](reviews/PHASE9_1_AUTHENTICATION.md)
+
+### 支付与权益
+
+Web Worker 以经过 Clerk 验证的内部用户创建订单。D1 唯一键 `(user_id, checkout_idempotency_key)` 识别同一购买意图。服务端从当前环境 D1 取得 Stripe Price 和权益，冻结金额、币种以及模板版本和参数。Stripe SDK 通过 fetch 创建 Hosted Checkout，并使用从订单 ID 派生的供应商幂等键。照片可留在当前账户的短期本机草稿内。
+
+Webhook 使用官方异步验签和 Web Crypto，按 Session、环境、实际 line item、金额、币种及付款状态核对。`billing_orders.status` 记录付款，`fulfilled_at` 记录履约完成。写入故障后，重投事件可继续发放。充值复用 grant 和 transaction 的订单唯一键，单次权益使用 `generation_entitlements.order_id` 主键。模板按服务端会话找回原订单和可用权益。用户确认后，任务的 `entitlement_order_id` 引用原权益；非失败任务上的部分唯一索引保护占用。选择 Credits 时按可花 grant 扣账。公共 Worker 沿冻结路由执行，成功登记输出时在同批次确认单次权益消费。明确失败通过既有终态结算释放原占用或返还 Credits。[本地验收](STRIPE_LOCAL_TEST.md)
 
 ### 目录和依赖
 
@@ -56,7 +66,7 @@ Outbox → Queue → Video Worker → 持久化提交意图 → 供应商 → �
 | 报价及待确认请求 | `creation/TemplateGenerator`、`useTemplateVideo` | `access` 来自服务端。提交前保存 owner/slug 对应的原键及 assetId。超时先查原请求，价格变化等待用户再次点击。 |
 | 当前任务与轮询 | URL `?creation=`、`useCreationTask` | 服务端作品 DTO 为准。同一账户和任务共享请求、计时器和订阅，最后一个订阅离开即释放。后台页暂停，网络恢复后复查。 |
 | 展示与播放 | `generator/single-image/*`、`useVideoPreview`、`creation/Entry` | Header、预览、上传、价格、状态、结果和说明沿用既有组件。首页与目录共享示例播放生命周期。私有作品页通过同源 URL 播放和下载。 |
-| 作品列表 | `pages/my-creations` | 按账户、筛选和游标读取，取消旧请求。列表只挂载当前播放项，卡片和详情复用 `Entry`。 |
+| 作品列表 | `pages/my-creations`、`useCreationHistory` | 从当前所有者的任务、模板快照列、输出登记及两种账本操作生成公开 DTO。D1 在游标分页前筛选。列表使用一个计时器按批刷新已加载的活动任务，退出、换号或进入详情时取消请求。卡片和详情复用 `Entry`，按需挂载一个播放器。 |
 | 登录回跳及分析 | `useLoginModal`、`video-draft`、`creation-analytics` | 校验站内目的地，按会话恢复草稿。分析仅发送允许字段，去除签名 URL、查询与身份信息。 |
 
 ## 模型、素材与部署

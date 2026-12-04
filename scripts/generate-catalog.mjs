@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs'
 import { BILLING_PRODUCTS, catalogCodes, creditPackEntitlement } from '../shared/billing-catalog.ts'
 
 const quote = value => `'${String(value).replaceAll("'", "''")}'`
-const statements = ['-- Generated from shared/billing-catalog.ts. Creem mappings and environment activation are managed separately.']
+const statements = ['-- Generated from shared/billing-catalog.ts. Stripe Price mappings and environment activation are managed separately.']
 
 for (const [key, product] of Object.entries(BILLING_PRODUCTS)) {
   if (!Number.isSafeInteger(product.amount) || product.amount <= 0 || !/^[A-Z]{3}$/.test(product.currency)) {
@@ -11,7 +11,7 @@ for (const [key, product] of Object.entries(BILLING_PRODUCTS)) {
   const { productCode, priceCode } = catalogCodes(key)
   const hasAlias = productCode !== key
   const selectProduct = hasAlias ? `code IN (${quote(productCode)}, ${quote(key)})` : `code = ${quote(key)}`
-  const storedPriceCode = hasAlias ? `CASE code WHEN ${quote(key)} THEN ${quote(key)} ELSE ${quote(priceCode)} END` : quote(priceCode)
+  const storedPriceCode = quote(`stripe_${priceCode}`)
   const existingAlias = hasAlias ? `\nWHERE NOT EXISTS (SELECT 1 FROM billing_products WHERE code = ${quote(key)})` : ''
   statements.push(`
 INSERT INTO billing_products (id, code, name, product_kind, active, created_at, updated_at)
@@ -22,7 +22,7 @@ UPDATE billing_products SET name = ${quote(product.name)}, updated_at = unixepoc
 WHERE ${selectProduct} AND name != ${quote(product.name)};
 
 INSERT INTO billing_prices (id, product_id, code, billing_type, amount, currency, provider, active, created_at, updated_at)
-SELECT 'price_' || (${storedPriceCode}), id, ${storedPriceCode}, 'one_time', ${product.amount}, ${quote(product.currency)}, 'creem', 0, unixepoch(), unixepoch()
+SELECT 'price_' || (${storedPriceCode}), id, ${storedPriceCode}, 'one_time', ${product.amount}, ${quote(product.currency)}, 'stripe', 0, unixepoch(), unixepoch()
 FROM billing_products WHERE ${selectProduct}
 ON CONFLICT(code) DO UPDATE SET amount = excluded.amount, currency = excluded.currency, updated_at = excluded.updated_at
 WHERE billing_prices.amount != excluded.amount OR billing_prices.currency != excluded.currency;`)

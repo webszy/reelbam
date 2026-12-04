@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import {
   computeCreemWebhookSignature,
   verifyAndNormalizeCreemWebhook,
-} from '../application/handle-webhook.ts'
+} from './handle-webhook.ts'
 
 const SECRET = 'whsec_test_secret_value'
 

@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto'
 import { crc32 } from 'node:zlib'
 import test from 'node:test'
 import { eq } from 'drizzle-orm'
-import { insertGrant, insertGrantTransaction, insertUser, openLedgerDatabase } from './ledger-harness.ts'
+import { billingOrders, generationEntitlements } from '../src/schema/billing.ts'
+import { insertCatalog, insertGrant, insertGrantTransaction, insertUser, openLedgerDatabase } from './ledger-harness.ts'
 import { getAvailableCredits } from '../src/credits/spendable.ts'
 import { submitTemplate } from '../../../server/services/video/submit-template.ts'
 import { DEMO_TEMPLATES } from '../../../shared/templates.ts'
@@ -202,6 +203,8 @@ test('creation filters and keyset pagination preserve same-time siblings, recove
   assert.equal(first.items.length, 20)
   assert.ok(first.next)
   const [time, id] = first.next.split('.')
+  await w.db.insert(videoGenerations).values({ ...row, id: 'gen_newer', idempotencyKey: 'gen_newer', status: 'failed',
+    terminalAt: now, errorAt: now, errorCode: 'invalid_input', createdAt: new Date(row.createdAt.getTime() + 1000) })
   const rest = await listCreations(w.db, 'alpha', { time: Number(time), id: id! }, undefined, 'failed')
   assert.equal(rest.next, null)
   const ids = [...first.items, ...rest.items].map(item => item.id)
@@ -209,12 +212,21 @@ test('creation filters and keyset pagination preserve same-time siblings, recove
   assert.deepEqual(ids, [...ids].sort().reverse())
   assert.ok(first.items.every(item => item.errorCategory === 'content_safety' && item.restoredCredits === null))
   const progress = await listCreations(w.db, 'alpha', undefined, undefined, 'in-progress')
-  assert.deepEqual(new Set(progress.items.map(item => item.status)), new Set(['queued', 'recovering', 'needs_review']))
-  assert.equal(progress.items.find(item => item.id === 'gen_library_23')?.errorCategory, 'output_processing')
-  assert.deepEqual((await listCreations(w.db, 'beta', undefined, undefined, 'failed')).items, [])
+  assert.deepEqual(progress.items.map(item => item.id), [created.generationId])
+  const selected = ['gen_library_22', 'gen_library_23']
+  const batch = await listCreations(w.db, 'alpha', undefined, undefined, 'all', selected)
+  assert.deepEqual(batch.items.map(item => item.status), ['needs_review', 'recovering'])
+  assert.equal(batch.items[0]?.errorCategory, 'output_processing')
+  assert.equal((await listCreations(w.db, 'alpha', undefined, undefined, 'completed')).hasHistory, true)
+  assert.deepEqual(await listCreations(w.db, 'beta', undefined, undefined, 'failed'), { items: [], next: null, hasHistory: false })
+  await w.db.update(videoGenerations).set({ templateId: null, templateTitle: null, templateSlug: null }).where(eq(videoGenerations.id, created.generationId))
+  const legacy = await getCreation(w.db, 'alpha', created.generationId)
+  assert.equal(legacy?.title, 'Video creation')
+  assert.equal(legacy?.templateId, null)
+  assert.equal((await listCreations(w.db, 'alpha', undefined, undefined, 'in-progress')).items[0]?.id, created.generationId)
 })
 
-test('progress pagination skips healthy completed videos and includes outputs observed missing until they recover', async (t) => {
+test('library pages use registered outputs and reflect integrity checks without per-card R2 reads', async (t) => {
   const w = await world(t)
   const created = await createGeneration(w.db, w.command('alpha', 'library-progress', w.images[0]!), w)
   assert.ok(created.ok)
@@ -240,27 +252,25 @@ test('progress pagination skips healthy completed videos and includes outputs ob
   assert.equal(first.next, null)
   assert.equal(heads, 0)
 
-  const id = 'gen_done_0', key = `private/${id}`
+  const id = 'gen_done_9', key = `private/${id}`
+  const completed = () => listCreations(w.db, 'alpha', undefined, bucket, 'completed')
+  const selected = () => listCreations(w.db, 'alpha', undefined, bucket, 'all', [id])
+  assert.equal((await completed()).items.length, 20)
+  assert.equal(heads, 0)
   await assert.rejects(getCreation(w.db, 'alpha', id, { async head() { throw new Error('R2 read interrupted') } }), /R2 read interrupted/)
-  assert.deepEqual((await progress()).items.map(item => item.id), [created.generationId])
+  assert.equal((await selected()).items[0]?.status, 'succeeded')
   available.delete(key)
   assert.equal((await getCreation(w.db, 'alpha', id, bucket))?.status, 'needs_review')
-  assert.deepEqual((await progress()).items.map(item => [item.id, item.status]), [[id, 'needs_review'], [created.generationId, 'queued']])
-  assert.equal(heads, 2) // Detail detects loss, then progress checks the flagged asset.
+  assert.equal((await selected()).items[0]?.videoUrl, null)
+  assert.deepEqual((await progress()).items.map(item => item.id), [created.generationId])
+  const filtered = await completed()
+  assert.equal(filtered.items.length, 20)
+  assert.equal(filtered.next, null)
+  assert.ok(filtered.items.every(item => item.id !== id && item.fileSizeBytes === 1 && item.completedAt === newer.toISOString()))
   available.add(key)
-  assert.deepEqual((await progress()).items.map(item => item.id), [created.generationId])
-  assert.equal(heads, 3)
   assert.equal((await getCreation(w.db, 'alpha', id, bucket))?.status, 'succeeded')
-  assert.equal(heads, 4)
-  const interrupted = 'gen_done_9'
-  const page = await listCreations(w.db, 'alpha', undefined, { async head(k) {
-    if (k === `private/${interrupted}`) throw new Error('Temporary R2 failure')
-    return bucket.head(k)
-  } })
-  assert.equal(page.items.find(item => item.id === interrupted)?.videoUrl, null)
-  assert.ok(page.items.some(item => item.videoUrl && item.status === 'succeeded'))
-  assert.equal(w.handle.sqlite.prepare('select output_unavailable from video_assets where id=?').get(interrupted)?.output_unavailable, 0)
-  assert.deepEqual((await progress()).items.map(item => item.id), [created.generationId])
+  assert.equal((await selected()).items[0]?.videoUrl, `/api/video/assets/${id}`)
+  assert.equal(heads, 2)
 })
 
 test('a ten-second private template books and submits its saved duration and parameters after a catalog update', async (t) => {
@@ -817,4 +827,57 @@ test('uncertain dispatch requires positive absence evidence before a single ledg
   const result = await applyReview(w.db, cmd, 1, later); assert.equal(result.status, 'failed'); assert.equal(result.budgetMicros, 0); assert.equal(result.concurrent, false)
   assert.equal((await applyReview(w.db, cmd, 1, later)).credits.filter(op => op.operation === 'return').length, 1)
   assert.equal(w.payloads.length, 1)
+})
+
+test('one paid order survives a failed attempt, then settles once after its replacement output is saved', async (t) => {
+  const responses: Response[] = []
+  const w = await world(t, responses)
+  const cmd = w.command('alpha', 'first-tab', w.images[0]!, 1_000_000, 4)
+  const product = await insertCatalog(w.db, now)
+  const orderId = crypto.randomUUID()
+  const snapshot = cmd.template.routeSnapshot
+  await w.db.insert(billingOrders).values({ ...product, id: orderId, userId: 'alpha', status: 'paid', provider: 'stripe',
+    amount: 199, providerPaidAmount: 199, currency: 'USD', providerOrderId: 'pi_fixture', providerCheckoutId: 'cs_test_fixture',
+    priceCodeSnapshot: 'single', productNameSnapshot: 'Single generation', entitlementSnapshot: [],
+    productSnapshot: { productKey: 'generation_199', providerProductId: 'product_fixture', productType: 'single_generation',
+      templateSlug: cmd.template.templateSlug, generation: { successfulGenerations: 1, modelId: snapshot.model.id,
+        templateId: cmd.template.templateId, templateVersion: cmd.template.templateVersion,
+        generationMode: snapshot.input.mode, normalizedInputs: {}, resolvedParameters: snapshot.input.parameters } },
+    createdAt: now, updatedAt: now, fulfilledAt: now, paidAt: now })
+  await w.db.insert(generationEntitlements).values({ orderId, templateId: cmd.template.templateId, createdAt: now })
+  assert.equal((await listCreations(w.db, 'alpha')).hasHistory, false)
+  const book = (idempotencyKey: string) => createGeneration(w.db, { ...cmd, idempotencyKey,
+    funding: { fundingSource: 'generate_once', entitlementId: orderId }, quote: { ...cmd.quote, creditAmount: 0 } }, w)
+  const concurrent = await Promise.all([book('tab-a'), book('tab-b')])
+  const first = concurrent.find(outcome => outcome.ok)
+  assert.ok(first?.ok)
+  assert.equal(concurrent.filter(outcome => outcome.ok).length, 1)
+  const payload = (await readInflightOutbox(w.db, first.generationId, 'start_submission'))!.payload
+  const blocked = { ...w.deps, async authorizeInput() { return null } }
+  await handleVideoMessage(blocked, payload, 'queue'); await handleVideoMessage(blocked, payload, 'queue')
+  assert.equal((await readGeneration(w.db, first.generationId))?.status, 'failed')
+  assert.equal(w.calls.length, 0)
+  const second = await book('explicit-retry')
+  assert.ok(second.ok && second.generationId !== first.generationId)
+  const base = 'https://queue.fal.run/fal-ai/kling-video/requests/job'
+  responses.push(Response.json({ request_id: 'job', status_url: `${base}/status`, response_url: base }),
+    Response.json({ request_id: 'job', status: 'COMPLETED' }), Response.json({ video: { url: 'https://v3b.fal.media/files/video.mp4' } }))
+  const { MOCK_FIXTURE_SHA256: contentHash, MOCK_FIXTURE_BYTES: bytes } = await import('../../../workers/video-worker/src/fixture.ts')
+  const deps: VideoEngineDeps = { ...w.deps, store: { ...w.deps.store, async persistRemote() {
+    return { byteSize: bytes.length, contentHash, recovered: false, downloadDurationMs: 1, storageDurationMs: 1 }
+  } } }
+  for (const phase of ['start_submission', 'poll_status', 'store_output'] as const) {
+    const event = (await readInflightOutbox(w.db, second.generationId, phase))!.payload
+    await handleVideoMessage(deps, event, 'queue'); await handleVideoMessage(deps, event, 'queue')
+  }
+  assert.equal((await readGeneration(w.db, second.generationId))?.status, 'succeeded')
+  assert.equal((await w.db.select().from(generationEntitlements))[0]?.consumedGenerationId, second.generationId)
+  const entries = (await listCreations(w.db, 'alpha', undefined, w.env.VIDEO_BUCKET)).items
+  assert.equal(entries.length, 2)
+  assert.ok(entries.every(item => item.fundingSource === 'generate_once'))
+  assert.equal(entries.find(item => item.id === first.generationId)?.restoredCredits, 0)
+  assert.equal(entries.find(item => item.id === second.generationId)?.status, 'succeeded')
+  assert.equal((await book('third-tab')).ok, false)
+  assert.equal(w.payloads.length, 1)
+  assert.equal(await getAvailableCredits(w.db, 'alpha', now), 100)
 })

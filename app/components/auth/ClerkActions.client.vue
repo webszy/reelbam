@@ -5,6 +5,7 @@ const { isLoaded, isSignedIn } = useAuth()
 const { open } = useLoginModal()
 </script>
 <template>
-  <UserButton v-if="isLoaded && isSignedIn" />
-  <UButton v-else class="nav-sign-in" :disabled="!isLoaded" @click="open()">Sign in</UButton>
+  <span v-if="!isLoaded" role="status" aria-busy="true">Checking session…</span>
+  <UserButton v-else-if="isSignedIn" />
+  <UButton v-else class="nav-sign-in" @click="open()">Sign in</UButton>
 </template>

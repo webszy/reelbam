@@ -13,6 +13,12 @@ export interface WebVideoEnv extends TestGenerationSettings {
   VIDEO_ENGINE?: { fetch(input: Request | string, init?: RequestInit): Promise<Response> }
 }
 
+// Only the loopback Wrangler entry attaches this per-request symbol to bindings.
+export function localVideoOwner(env: WebVideoEnv): string | null {
+  const owner = Reflect.get(env, Symbol.for('reelbam.localVideoOwner'))
+  return env.APP_ENVIRONMENT === 'development' && env.LOCAL_VIDEO_GUEST === 'true' && typeof owner === 'string' ? owner : null
+}
+
 export async function readyInputLimit(env: WebVideoEnv, userId: string, slug: string) {
   const model = getPrivateTemplateConfig(slug)?.providerModelId
   const template = getTemplateBySlug(slug)

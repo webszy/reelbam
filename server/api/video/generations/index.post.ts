@@ -8,7 +8,9 @@ export default defineEventHandler(async (event) => {
   const user = await videoUser(event)
   const body = await readBody(event)
   const key = getRequestHeader(event, 'idempotency-key')
-  if (!key || !/^[\w-]{8,128}$/.test(key) || !body || typeof body !== 'object' || Object.keys(body).length !== 2
+  if (!key || !/^[\w-]{8,128}$/.test(key) || !body || typeof body !== 'object' || Object.keys(body).some(field => !['templateSlug', 'imageAssetId', 'fundingSource', 'entitlementId'].includes(field))
+    || (body.fundingSource !== undefined && !['generate_once', 'credits'].includes(body.fundingSource))
+    || (body.fundingSource === 'generate_once' ? typeof body.entitlementId !== 'string' || !/^[a-f\d-]{36}$/i.test(body.entitlementId) : body.entitlementId !== undefined)
     || typeof body.templateSlug !== 'string' || !isImageAssetId(body.imageAssetId)) {
     throw createError({ statusCode: 400, statusMessage: 'Invalid generation request' })
   }

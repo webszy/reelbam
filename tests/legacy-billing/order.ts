@@ -1,11 +1,8 @@
-import type { billingOrders } from '../../../database/schema'
+import type { billingOrders } from '../../server/database/schema'
 import type {
   BillingOrderStatus,
-  BillingPriceCode,
-} from '../../../types/billing'
-import { CheckoutError } from '../../errors'
-import { matchesCreditPackCode } from '../../../../shared/billing-catalog'
-import type { CreemCheckoutCompletedFacts } from '../application/handle-webhook'
+} from '../../server/types/billing'
+import type { CreemCheckoutCompletedFacts } from './handle-webhook.ts'
 
 export type BillingOrderRow = typeof billingOrders.$inferSelect
 
@@ -82,57 +79,4 @@ export function evaluateCheckoutCompletedAgainstOrder(input: {
   }
 
   return { ok: true }
-}
-
-export function resolveExistingCheckoutOrder(
-  order: BillingOrderRow,
-  priceCode: BillingPriceCode,
-): { checkoutUrl: string } {
-  if (!matchesCreditPackCode(order.priceCodeSnapshot, priceCode)) {
-    throw new CheckoutError('IDEMPOTENCY_KEY_REUSED')
-  }
-
-  if (
-    typeof order.providerCheckoutUrl === 'string'
-    && order.providerCheckoutUrl.trim().length > 0
-  ) {
-    return { checkoutUrl: order.providerCheckoutUrl }
-  }
-
-  if (order.status === 'failed') {
-    throw new CheckoutError('CHECKOUT_FAILED')
-  }
-
-  if (order.failureCode === 'CHECKOUT_CREATION_UNKNOWN') {
-    throw new CheckoutError('CHECKOUT_CREATION_UNKNOWN')
-  }
-
-  // Pending without URL and without terminal/unknown code → in progress.
-  throw new CheckoutError('CHECKOUT_IN_PROGRESS')
-}
-
-export function isUniqueConstraintError(error: unknown): boolean {
-  const messages: string[] = []
-  let current: unknown = error
-  for (let depth = 0; current && depth < 6; depth += 1) {
-    if (current instanceof Error) {
-      messages.push(current.message)
-      current = current.cause
-      continue
-    }
-    if (typeof current === 'object' && current !== null && 'message' in current) {
-      const message = (current as { message?: unknown }).message
-      if (typeof message === 'string') {
-        messages.push(message)
-      }
-    }
-    break
-  }
-
-  const joined = messages.join(' ').toLowerCase()
-  return (
-    joined.includes('unique')
-    || joined.includes('constraint failed')
-    || joined.includes('billing_orders_user_checkout_idempotency_key_unique')
-  )
 }

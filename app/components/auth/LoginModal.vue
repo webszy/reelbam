@@ -1,22 +1,23 @@
 <script setup lang="ts">
-import { forgetOwnerPhotos } from '~/utils/video-draft'
+import { reconcileLoginPhotos } from '~/utils/video-draft'
 import { useAuth } from '@clerk/nuxt/composables'
 
-const { isOpen, isLoginPage, currentDestination, close, restore, syncSession } = useLoginModal()
+const { isOpen, isLoginPage, destination, currentDestination, close, restore, syncSession } = useLoginModal()
 const router = useRouter()
 const auth = import.meta.client && useRuntimeConfig().public.clerkConfigured ? useAuth() : null
 
 const sessionUser = useState<string | null>('video-session-user', () => null)
 const sessionReady = useState('video-session-ready', () => false)
 onMounted(() => {
-  watch(sessionUser, (owner, previous) => { if (previous && owner !== previous) forgetOwnerPhotos(previous) }, { flush: 'sync' })
-  if (auth) watchEffect(() => {
-    sessionReady.value = !!auth.isLoaded.value
-    if (auth.isLoaded.value) sessionUser.value = auth.isSignedIn.value ? auth.userId.value ?? null : null
-  })
   restore()
+  if (auth) watch([auth.isLoaded, auth.isSignedIn, auth.userId], ([loaded, signedIn, id]) => {
+    const owner = loaded && signedIn ? id ?? null : null
+    if (loaded) reconcileLoginPhotos(owner, destination.value ? router.resolve(destination.value).path : null)
+    sessionReady.value = loaded
+    sessionUser.value = owner
+  }, { immediate: true, flush: 'sync' })
   watch(
-    [router.currentRoute, () => auth?.isLoaded.value ?? true, () => auth?.isSignedIn.value === true],
+    [router.currentRoute, () => auth?.isLoaded.value ?? true, () => !!sessionUser.value],
     ([, loaded, signedIn]) => syncSession(loaded, signedIn),
     { immediate: true },
   )

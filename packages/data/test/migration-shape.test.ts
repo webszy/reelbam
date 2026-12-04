@@ -32,7 +32,7 @@ describe('增量迁移形状', () => {
     assert.equal(sha256('drizzle/meta/0001_snapshot.json'), videoBusinessSnapshotHash)
   })
 
-  it('journal 追加到 0007，并保留原有条目', () => {
+  it('journal 追加到 0009，并保留原有条目', () => {
     const journal = JSON.parse(read('drizzle/meta/_journal.json')) as {
       version: string
       dialect: string
@@ -68,6 +68,8 @@ describe('增量迁移形状', () => {
     assert.equal(journal.entries[5]?.tag, '0005_video_generation_booking')
     assert.equal(journal.entries[6]?.tag, '0006_input_asset_management')
     assert.equal(journal.entries[7]?.tag, '0007_output_availability')
+    assert.equal(journal.entries[8]?.tag, '0008_stripe_checkout')
+    assert.equal(journal.entries[9]?.tag, '0009_generation_entitlement_booking')
     assert.deepEqual(journal.entries.map((entry: { tag: string }) => `${entry.tag}.sql`), migrationFiles())
   })
 
@@ -280,7 +282,7 @@ describe('P2.3 integrity migration', () => {
 })
 
 it('fresh and populated pre-availability databases match the current journal, snapshots and preserved business records', async () => {
-  const { openLedgerDatabase, insertUser, insertGrant, insertGrantTransaction, insertQueuedGeneration } = await import('./ledger-harness.ts')
+  const { openLedgerDatabase, insertUser, insertGrant, insertGrantTransaction } = await import('./ledger-harness.ts')
   const files = migrationFiles()
   let previousId = '00000000-0000-0000-0000-000000000000'
   for (const file of files) {
@@ -303,13 +305,19 @@ it('fresh and populated pre-availability databases match the current journal, sn
         await insertUser(h.database, 'existing', now)
         await insertGrant(h.database, { id: 'grant', userId: 'existing', sourceType: 'promotion', sourceId: 'old', granted: 11, remaining: 11, now })
         await insertGrantTransaction(h.database, { id: 'tx', userId: 'existing', grantId: 'grant', quantity: 11, sourceType: 'promotion', sourceId: 'old', idempotencyKey: 'old', now })
-        await insertQueuedGeneration(h.database, { id: 'gen_old', userId: 'existing', credits: 1, now })
+        // Seed the historical columns explicitly; the current ORM also writes the new funding column.
+        h.sqlite.prepare(`insert into video_generations (id,user_id,idempotency_key,canonical_input_hash,canonical_input,
+          route_snapshot_version,route_snapshot,quoted_credits,quote_snapshot,mode,status,status_version,deadline_at,created_at,updated_at)
+          values ('gen_old','existing','old',?,'{}',1,'{}',1,'{}','text-to-video','queued',1,2,1,1)`).run('a'.repeat(64))
         h.sqlite.prepare(`insert into video_assets (id,user_id,kind,object_key,content_type,byte_size,content_hash,hash_algorithm,status,created_at)
           values ('old','existing','output_video','private/old','video/mp4',10,?,'sha256','available',1)`).run('0'.repeat(64))
         const records = () => ['users','video_generations','entitlement_grants','entitlement_transactions'].map(table => h.sqlite.prepare(`select * from ${table}`).all())
         const saved = records(), asset = h.sqlite.prepare('select * from video_assets').get()!
         apply(files.slice(previous.length))
-        assert.deepEqual(records(), saved)
+        const migrated = records()
+        assert.equal(migrated[1]?.[0]?.entitlement_order_id, null)
+        delete migrated[1]![0]!.entitlement_order_id
+        assert.deepEqual(migrated, saved)
         assert.deepEqual({ ...h.sqlite.prepare('select * from video_assets').get() }, { ...asset, output_unavailable: 0 })
       } else apply(files)
       assert.deepEqual(h.sqlite.prepare('pragma foreign_key_check').all(), [])

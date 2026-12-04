@@ -67,7 +67,7 @@ const createHref = featured ? `/templates/${featured.slug}#create` : '/templates
 .exhibit-nav a:hover,
 .exhibit-account :deep(button:where(:not(.nav-sign-in)):hover) { color: var(--paper); }
 .exhibit-nav [aria-current='page']::before { content: ''; width: 5px; height: 5px; background: var(--ember); border-radius: 50%; }
-.exhibit-account { justify-self: end; }
+.exhibit-account { display: flex; align-items: center; justify-self: end; flex-wrap: wrap; gap: 8px; }
 .exhibit-account :deep(button:not(.cl-userButtonTrigger, .nav-sign-in)) { padding: 8px 0; background: transparent; box-shadow: none; }
 .exhibit-create { display: inline-flex; align-items: center; justify-content: center; justify-self: end; gap: 12px; min-height: 37px; padding: 0 16px; border-radius: 3px; background: var(--paper); color: var(--on-primary); font-size: 12px; font-weight: 600; }
 .exhibit-create:hover { background: var(--primary-hover); }

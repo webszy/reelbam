@@ -35,7 +35,7 @@ import {
   buildOrderCreditGrantId,
   buildOrderCreditGrantTransactionIds,
   ensureOrderCreditFulfillment,
-} from '../../../server/services/billing/webhook.ts'
+} from '../../../tests/legacy-billing/webhook.ts'
 import {
   entitlementGrants,
   entitlementTransactions,

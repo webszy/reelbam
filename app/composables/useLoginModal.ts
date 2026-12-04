@@ -76,5 +76,5 @@ export function useLoginModal() {
     }
   }
 
-  return { isOpen, isLoginPage, currentDestination, open, close, restore, syncSession }
+  return { isOpen, isLoginPage, destination, currentDestination, open, close, restore, syncSession }
 }

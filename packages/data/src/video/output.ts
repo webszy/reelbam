@@ -69,7 +69,7 @@ export function outputMetadata(context: OutputPersistenceContext) {
     providerId: context.providerId, providerModelId: context.providerModelId }
 }
 
-export function verifyRemoteObject(object: StoredVideoObject, context: OutputPersistenceContext, declaredSize?: number) {
+export function verifyRemoteObject(object: StoredVideoObject, context: OutputPersistenceContext, verifiedByteSize?: number) {
   const metadata = object.customMetadata ?? {}
   // Older writers did not stamp ownership. Only a pre-existing D1 checkpoint can attest those objects.
   const legacy = !Object.keys(metadata).length && context.expectedHash === object.contentHash
@@ -77,7 +77,7 @@ export function verifyRemoteObject(object: StoredVideoObject, context: OutputPer
     || object.contentType !== 'video/mp4' || !/^[a-f0-9]{64}$/.test(object.contentHash)
     || (context.expectedHash !== null && context.expectedHash !== object.contentHash)
     || !Number.isSafeInteger(object.byteSize) || object.byteSize <= 0 || object.byteSize > context.maximumFileSize
-    || (declaredSize !== undefined && declaredSize !== object.byteSize)) {
+    || (verifiedByteSize !== undefined && verifiedByteSize !== object.byteSize)) {
     throw new OutputPersistenceError('storage_object_mismatch')
   }
   return { byteSize: object.byteSize, contentHash: object.contentHash }

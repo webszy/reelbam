@@ -399,7 +399,7 @@ async function storeStep(deps: VideoEngineDeps, generation: GenerationRow, attem
       }
       let saved
       if (existing) {
-        saved = { ...verifyRemoteObject(existing, context, remote?.fileSize), recovered: true, downloadDurationMs: 0, storageDurationMs: Date.now() - headStarted }
+        saved = { ...verifyRemoteObject(existing, context), recovered: true, downloadDurationMs: 0, storageDurationMs: Date.now() - headStarted }
       }
       else {
         const adapter = adapterFor(deps, generation.routeSnapshot)

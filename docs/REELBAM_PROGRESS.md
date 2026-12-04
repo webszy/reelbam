@@ -1,5 +1,25 @@
 # ReelBam 项目进度
 
+## Phase 9.4 · My Creations 与生成历史
+
+**MY_CREATIONS_READY_FOR_MANUAL_TEST**。两种生成权益共用按所有者读取的任务历史。已修复旧模板快照缺失导致的漏项、Processing 与待复核混列、分页后过滤、逐卡轮询和缺少结算证据的权益提示。媒体按需通过同源接口验证，私有成片可在模板下架后访问。完成六项静态审查和四项无输出类型检查。单元、集成、浏览器、构建、数据库迁移、Stripe Checkout 和真实推理均为 **NOT RUN**。本轮无新增迁移。验收库仍需包含前序 `0009`。Phase 8.4 原片归属本机访客，Clerk A/B 的历史作品与隔离需独立实测。[交付报告与 A–F 手动清单](reviews/PHASE9_4_MY_CREATIONS.md)
+
+## Phase 9.3 · 支付权益与视频生成 · 2026-12-04
+
+**PAYMENT_GENERATION_INTEGRATION_READY_FOR_MANUAL_TEST**。同一个生成入口支持 Stripe 单次权益和可花 Credits。用户确认后才预订任务。单次权益的并发占用、成功消费与明确失败释放依托 D1 任务状态；提交不明和转存恢复继续持有原授权。已完成静态代码审查、TypeScript 检查和迁移文件审阅。`0009` 待应用。单元、集成、浏览器、构建、Stripe Checkout 与真实视频生成均为 **NOT RUN**。9.1 的双账户登录、9.2 的 Stripe Test Mode 实付仍待维护者验收。[本轮报告与文件清单](reviews/PHASE9_3_PAYMENT_GENERATION.md) · [12 月 5 日本机验收步骤](STRIPE_LOCAL_TEST.md#phase-93-支付到生成)
+
+## Phase 9.2 · Stripe 支付与权益 · 2026-12-04
+
+**STRIPE_READY_FOR_MANUAL_TEST**。Stripe 为唯一启用的支付适配器。圣诞模板单次付款发放一次模板权益，Credits 套餐通过原有账本发放。离线 Worker 验证了 Clerk 归属、真实路由验签、重复事件及余额刷新。七组非浏览器测试累计 529 次通过、0 失败。生产、Preview 和本地 Clerk 构建、两个 Worker 的本地 Preview dry-run 均通过。本地 D1 已迁移至 `0008_stripe_checkout`，原任务、资产、用户和流水摘要一致。实际 Stripe Test Mode Checkout、CLI 转发和两个账户的浏览器操作待 2026-12-05 手动联调。[验收和变更清单](reviews/PHASE9_2_STRIPE.md) · [本地操作指南](STRIPE_LOCAL_TEST.md)
+
+## Phase 9.1 · Clerk 登录与业务身份 · 2026-12-04
+
+**BLOCKED**。已接通选图后的 Generate 登录入口，修复草稿回跳、初始化提示、旧访客身份混用及订单页面换号清理。真实 Chrome 验证了 Clerk 登录表单和取消保留预览。开发注册仍待完成 Clerk 验证。Phase 8.4 原片在本地 D1/R2 完整，归属为开发访客，缺少可用于 Test B 的 Clerk 所有者。两账户权限、历史余额及作品恢复已用离线 fixture 复验。真实生成与支付均关闭。[阶段验收与维护者复验步骤](reviews/PHASE9_1_AUTHENTICATION.md)
+
+## Phase 8.4 · 输出持久化与原任务恢复 · 2026-12-04
+
+**VIDEO_GENERATION_E2E_PASSED**。首次真实 Christmas Snow Effect 任务已恢复为 `succeeded`。本地 R2、D1 与浏览器下载均为 2,344,811 字节。原所有者在 My Creations 完成播放、暂停、继续、拖动、下载与重启复验。全程追加 Submit 0 次，Credits 消费 0，两端真实生成开关已关闭。八组离线测试共 577 次通过。[原任务与回归证据](reviews/PHASE8_4_OUTPUT_RECOVERY.md)
+
 ## Phase 8.2 · 本地 Base64 视频生成 · 2026-12-03
 
 圣诞模板已在双 Worker、私有 R2 与本地 Queue 中通过 fal HTTP fixture 全流程。测试确认关闭新提交并重启后仍以原 Request ID 完成取回，重复投递只有一次上游提交。八组离线测试合计 576 次通过，生产与 Preview 构建、双 Worker dry-run 通过。首次真实生成状态为 **BLOCKED**：本地配置文件待填写，D1 当前无测试账户与可用测试 grant。真实提交 0 次。[首次手动生成指南](LOCAL_REAL_VIDEO_GENERATION.md) · [本次证据与完整改动清单](reviews/PHASE8_2_LOCAL_BASE64.md)

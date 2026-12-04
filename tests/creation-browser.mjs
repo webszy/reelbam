@@ -24,6 +24,50 @@ import { pngFixture } from './fixtures/input-image.ts'
 const slug = 'christmas-snow-effect', templatePath = `/templates/${slug}`
 const evidence = process.env.REELBAM_BROWSER_EVIDENCE
 
+test('loopback guest can book at zero Credits and other guests cannot read the task', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'reelbam-local-guest-'))
+  const options = await runtimeOptions(directory, { withApp: true, localWebEntry: true })
+  for (const worker of options.workers) Object.assign(worker.bindings, {
+    APP_ENVIRONMENT: 'development', LOCAL_VIDEO_GUEST: 'true', ENABLE_REAL_VIDEO_GENERATION: 'true',
+    GENERATION_TEST_ONLY: 'true', GENERATION_TEST_USER_IDS: 'local-video-guests', GENERATION_ENABLE_FAL: 'true',
+    GENERATION_MAX_CONCURRENT_TASKS: '1', GENERATION_DAILY_BUDGET_MICROS: '210000', GENERATION_MAX_TASK_COST_MICROS: '210000',
+  })
+  Object.assign(options.workers[1].bindings, { FAL_KEY: 'fixture-only', VIDEO_INPUT_TRANSPORT: 'base64' })
+  options.workers[1].outboundService = () => Response.json({ detail: 'fixture refusal' }, { status: 422 })
+  const mf = new Miniflare(options)
+  t.after(async () => { await mf.dispose(); await rm(directory, { recursive: true, force: true }) })
+  const db = await mf.getD1Database('DB', 'web')
+  await migrate(db)
+  const origin = 'http://localhost:3001'
+  async function session() {
+    const page = await mf.dispatchFetch(origin + templatePath, { headers: { accept: 'text/html' } })
+    const cookie = page.headers.get('set-cookie')
+    assert.match(cookie, /HttpOnly/)
+    assert.match(await page.text(), /local-video-[a-f0-9]{64}/)
+    return cookie.split(';')[0]
+  }
+  const cookie = await session()
+  const accessPath = `/api/video/access?template=${slug}`
+  const quote = await (await mf.dispatchFetch(origin + accessPath, { headers: { cookie } })).json()
+  assert.equal(quote.enabled, true)
+  assert.equal(quote.creditCost, 0)
+  assert.equal((await (await mf.dispatchFetch(`https://web.example${accessPath}`, { headers: { cookie } })).json()).tester, false)
+  const upload = { method: 'POST', headers: { cookie, origin, 'content-type': 'image/png' }, body: pngFixture() }
+  const assetUrl = `${origin}/api/video/assets?template=${slug}`
+  assert.equal((await mf.dispatchFetch(assetUrl, { ...upload, headers: { ...upload.headers, origin: 'https://other.example' } })).status, 403)
+  const image = await (await mf.dispatchFetch(assetUrl, upload)).json()
+  const create = { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json', 'if-match': quote.quoteTag, 'idempotency-key': 'guest-test-once' },
+    body: JSON.stringify({ templateSlug: slug, imageAssetId: image.assetId }) }
+  const tasks = `${origin}/api/video/generations`
+  const accepted = await mf.dispatchFetch(tasks, create)
+  assert.equal(accepted.status, 202)
+  const { id } = await accepted.json()
+  assert.equal((await mf.dispatchFetch(tasks, create)).status, 200)
+  assert.equal((await mf.dispatchFetch(`${tasks}/${id}`, { headers: { cookie: await session() } })).status, 404)
+  assert.deepEqual(await db.prepare('SELECT quoted_credits, estimated_cost_micros FROM video_generations WHERE id=?').bind(id).first(),
+    { quoted_credits: 0, estimated_cost_micros: 210000 })
+})
+
 test('local Wrangler web entry forwards a scheduled event to video maintenance on shared D1 and R2', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'reelbam-local-cron-'))
   const mf = new Miniflare(await runtimeOptions(directory, { withApp: true, localWebEntry: true }))
@@ -197,8 +241,15 @@ for (const [device, viewport] of Object.entries({ desktop: { width: 1440, height
     await shot('entry'); await select()
     await page.getByText('Image selected', { exact: true }).waitFor()
     assert.equal(uploads, 0); assert.equal(creates, 0)
-    assert.equal(await page.locator('.action-btn--primary').isDisabled(), true)
-    await button('Sign in to continue').click()
+    const generate = page.locator('.action-btn--primary')
+    await generate.click()
+    await button('Close sign in').click()
+    await checkInputPhoto('.thumb-frame img')
+    assert.equal(new URL(page.url()).pathname, templatePath)
+    assert.equal(uploads, 0); assert.equal(creates, 0)
+    assert.equal(await binding.prepare('SELECT COUNT(*) AS n FROM billing_orders').first('n'), 0)
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('reelbam:login:returnTo')), null)
+    await page.locator('.action-btn--secondary').click()
     await page.waitForFunction(async () => {
       const draft = JSON.parse(sessionStorage.getItem('reelbam:photo:guest:christmas-snow-effect'))
       if (!draft) return false
@@ -210,7 +261,16 @@ for (const [device, viewport] of Object.entries({ desktop: { width: 1440, height
     })
     // The external identity step is substituted with a local session cookie. The production draft crosses a full reload.
     assert.equal(await page.evaluate(() => sessionStorage.getItem('reelbam:login:returnTo')), templatePath)
-    await page.evaluate(() => sessionStorage.removeItem('reelbam:login:returnTo')); await session('runtime'); await page.reload()
+    if (device === 'desktop') {
+      await page.reload()
+      await button('Close sign in').click()
+      await checkInputPhoto('.thumb-frame img')
+      await generate.click()
+      await button('Close sign in').waitFor()
+    }
+    await session('runtime')
+    await page.goto(`${origin}/login?returnTo=${encodeURIComponent(templatePath)}`)
+    await page.waitForURL(url => url.pathname === templatePath)
     await button('Upload image').waitFor(); assert.equal(creates, 0); assert.equal(uploads, 0)
     await page.route('**/api/video/assets?*', route => route.abort(), { times: 1 })
     await button('Upload image').click(); await page.getByText('Upload failed', { exact: true }).waitFor()
@@ -218,7 +278,7 @@ for (const [device, viewport] of Object.entries({ desktop: { width: 1440, height
     await checkInputPhoto('.thumb-frame img')
     await page.reload(); await uploaded()
     await shot('upload', page.locator('.slot-controls'))
-    const submit = button('Test generation · 13 Credits')
+    const submit = page.locator('.action-btn--secondary')
     await submit.click(); await state('queued')
     const id = new URL(page.url()).searchParams.get('creation'); assert.ok(id)
     assert.equal(creates, 1); assert.equal(uploads, 1)
@@ -230,7 +290,7 @@ for (const [device, viewport] of Object.entries({ desktop: { width: 1440, height
     await page.getByText(/Status is temporarily unavailable/).waitFor(); await button('Check existing task').click(); await state('generating')
     phase = 'COMPLETED'; await drive(id, row => row.status === 'storing'); await state('saving')
     assert.equal(await link('Download video').count(), 0)
-    await link('View in My Creations').click(); await button('In progress').click()
+    await link('View in My Creations').click(); await button('Processing').click()
     await link('View details').click(); await page.locator('.creation.detail h2').waitFor()
     assert.equal(new URL(page.url()).searchParams.get('creation'), id)
     await shot('saving', page.locator('.creation.detail'))
@@ -266,7 +326,7 @@ for (const [device, viewport] of Object.entries({ desktop: { width: 1440, height
     await page.goto(origin + '/my-creations'); await page.locator('.creation').nth(1).waitFor()
     await shot('library', page.locator('.filters')); await button('Failed').click(); await page.getByText('Your credits have been restored.').waitFor()
     assert.equal(await page.locator('.creation').count(), 1)
-    await button('In progress').click(); await page.getByText('No creations in progress.').waitFor()
+    await button('Processing').click(); await page.getByText('No creations in progress.').waitFor()
     await page.goto(origin + templatePath + '?creation=' + id); await state('completed')
     assert.equal(creates, 2); assert.equal(submissions, 2)
     if (device === 'desktop') {
@@ -299,14 +359,27 @@ for (const [device, viewport] of Object.entries({ desktop: { width: 1440, height
       await button('Check existing task').click(); await state('completed')
       assert.equal(submissions, 3); assert.equal(creates, 3)
     }
-    await session('small'); await page.goto(origin + templatePath); await page.getByText(/Insufficient test Credits/).waitFor(); assert.ok(await submit.isDisabled())
-    await page.goto(origin + '/my-creations'); await page.getByText('Your first reel starts here.').waitFor()
-    await session('viewer'); await page.goto(origin + templatePath); await page.getByText('Balance: 0 Credits').waitFor(); assert.equal(await submit.count(), 0)
+    await session('small'); await page.goto(origin + templatePath); await page.getByText(/Insufficient Credits/).waitFor(); assert.ok(await submit.isDisabled())
+    await page.goto(origin + '/my-creations'); await page.getByText('No creations yet').waitFor()
+    await session('viewer'); await page.goto(origin + templatePath); await page.getByText('Balance: 0 Credits').waitFor(); assert.ok(await submit.isDisabled())
     await page.goto(`${origin}/my-creations?creation=${id}`); await page.getByText(/unavailable for this account/).waitFor()
     assert.equal(await page.locator('.creation video').count(), 0)
     await session('runtime'); web.GENERATION_ENABLE_FAL = 'false'; await page.goto(origin + templatePath)
     await page.getByText(/video model is currently unavailable/).waitFor(); assert.ok(await submit.isDisabled())
     await context.clearCookies(); await page.goto(origin + '/my-creations'); await button('Sign in to see your videos').waitFor()
+    assert.equal(await page.locator('.creation, .nav-credits').count(), 0)
+    await session('runtime'); await page.reload()
+    await page.locator(`[data-task="${id}"]`).waitFor()
+    if (device === 'desktop') {
+      await page.locator(`[data-task="${id}"]`).getByRole('button', { name: 'Play AI Christmas Snow Effect' }).click()
+      await page.locator('.creation video').waitFor()
+      // The fixture drives the same reactive owner that the Clerk observer updates, without navigation.
+      await session('viewer')
+      await page.evaluate(() => { document.querySelector('#__nuxt').__vue_app__.config.globalProperties.$nuxt.payload.state['$svideo-session-user'] = 'viewer-clerk' })
+      await page.getByText('No creations yet').waitFor()
+      assert.equal(await page.locator('.creation, .creation video').count(), 0)
+      await page.waitForFunction(() => document.querySelector('.nav-credits')?.textContent === '0 Credits')
+    }
     assert.deepEqual(errors, [])
     console.info(JSON.stringify({ device, viewport, browser: browser.version(), uploads, creates, fixtureSubmissions: submissions,
       decoded, rangeStatus: 206, downloadSha256: MOCK_FIXTURE_SHA256, remainingTestCredits: await getAvailableCredits(db, 'runtime-user', new Date()), realProviderCalls: 0 }))

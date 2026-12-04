@@ -1,19 +1,19 @@
 <script setup lang="ts">
-const { user, credits } = useVideoCredits()
+const { user, credits, guest } = useVideoCredits()
 const configured = useRuntimeConfig().public.clerkConfigured
-const { currentDestination, open } = useLoginModal()
+const { open } = useLoginModal()
 </script>
 <template>
   <ClientOnly>
     <template v-if="user">
       <NuxtLink to="/my-creations">My Creations</NuxtLink>
-      <span class="nav-credits">{{ credits ?? '—' }} Credits</span>
+      <span v-if="!guest" class="nav-credits">{{ credits ?? '—' }} Credits</span>
     </template>
   </ClientOnly>
   <ClientOnly v-if="configured">
     <AuthClerkActions />
     <template #fallback>
-      <NuxtLink :to="{ path: '/login', query: { returnTo: currentDestination } }" class="nav-sign-in">Sign in</NuxtLink>
+      <span role="status" aria-busy="true">Checking session…</span>
     </template>
   </ClientOnly>
   <UButton v-else-if="!user" class="nav-sign-in" @click="open()">Sign in</UButton>

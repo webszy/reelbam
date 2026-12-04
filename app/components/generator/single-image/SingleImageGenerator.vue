@@ -23,7 +23,14 @@ const props = withDefaults(defineProps<{
   user?: GeneratorUserContext
   state?: GeneratorLifecycleState
   selectedImage?: SelectedInputImage | null
+  onceState?: 'available' | 'reserved' | 'consumed' | 'confirming' | 'pending'
+  onceDisabled?: boolean
+  creditsDisabled?: boolean
+  quotedCredits?: number | null
+  checkoutEnabled?: boolean
+  checkoutBusy?: boolean
   purchasesClosed?: boolean
+  hidePurchaseActions?: boolean
   selectionScope?: string | null
   inputLocked?: boolean
   uploadState?: ImageUploadState | null
@@ -35,6 +42,8 @@ const props = withDefaults(defineProps<{
   allowSampleSelect?: boolean
 }>(), {
   user: undefined,
+  onceState: undefined,
+  quotedCredits: null,
   state: undefined,
   selectedImage: null,
   selectionScope: null,
@@ -131,7 +140,7 @@ const isUploadingOrValidating = computed(() =>
  */
 const hasReadyImage = computed(() =>
   Boolean(props.selectedImage)
-  && props.uploadState !== 'selected'
+  && (props.uploadState !== 'selected' || props.checkoutEnabled)
   && !isUploadingOrValidating.value
   && props.uploadState !== 'upload_failed'
   && props.uploadState !== 'invalid_file',
@@ -265,15 +274,17 @@ defineExpose({ focusUpload })
 
           <slot name="upload-action" />
           <GenerationActions
-            v-if="videoTemplate"
+            v-if="videoTemplate && !hidePurchaseActions"
             :closed="purchasesClosed"
-            :credits-cost="videoTemplate.creditsCost"
+            :once-state="onceState" :once-disabled="onceDisabled" :credits-disabled="creditsDisabled"
+            :credits-cost="quotedCredits ?? videoTemplate.creditsCost"
             :credits-available="videoTemplate.creditsAvailable"
             :single-price="videoTemplate.singleGenerationPrice"
             :user="user"
             :has-ready-image="hasReadyImage"
+            :guest-image-selected="!!selectedImage?.file && uploadState === 'selected'"
             :state="resolvedState"
-            :busy="isUploadingOrValidating"
+            :busy="isUploadingOrValidating || checkoutBusy"
             @generate-with-credits="onGenerateWithCredits"
             @generate-once="onGenerateOnce"
             @buy-credits="onBuyCredits"

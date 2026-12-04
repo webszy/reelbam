@@ -1,6 +1,10 @@
 <script setup lang="ts">
 const route = useRoute()
 const order = computed(() => typeof route.query.order === 'string' ? route.query.order : '')
+const owner = useState<string | null>('video-session-user', () => null)
+const sessionReady = useState('video-session-ready', () => false)
+const configured = useRuntimeConfig().public.clerkConfigured
+const { open: signIn } = useLoginModal()
 const canonical = new URL('/pricing', useRuntimeConfig().public.siteUrl).href
 useHead({ link: [{ rel: 'canonical', href: canonical }] })
 const motionPaused = ref(false)
@@ -15,8 +19,11 @@ useSeoMeta({
 <template>
   <div class="pricing-page" :class="{ 'motion-paused': motionPaused }">
     <div class="pricing-content container">
-      <div v-if="order" class="pricing-return">
-        <BillingPaymentStatus :key="order" :order="order" />
+      <p v-if="route.query.checkout === 'cancel'" role="status">You left checkout. Choose the same pack to resume.</p>
+      <div v-else-if="order" class="pricing-return">
+        <BillingPaymentStatus v-if="owner" :key="`${owner}/${order}`" :order="order" />
+        <p v-else-if="configured && !sessionReady" role="status">Checking your session…</p>
+        <UButton v-else @click="signIn">Sign in to view your order</UButton>
       </div>
 
       <header class="pricing-hero">
@@ -47,7 +54,7 @@ useSeoMeta({
         </button>
       </header>
 
-      <BillingPlans />
+      <BillingPlans v-if="!order || route.query.checkout === 'cancel'" />
       <p class="pricing-note">No subscription required. Create at your own pace.</p>
       <BillingBenefits />
       <BillingFaq />

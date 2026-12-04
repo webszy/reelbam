@@ -1,6 +1,6 @@
-import { and, desc, eq, gt, isNotNull, isNull, lt, ne, or } from 'drizzle-orm'
+import { and, desc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
-import { matchesCreationFilter, type Creation, type CreationFilter } from '../../../../shared/creation.ts'
+import { creationPageSize, type Creation, type CreationFilter } from '../../../../shared/creation.ts'
 import type { Database } from '../client.ts'
 import { videoAssets, videoCreditOperations, videoGenerations } from '../schema/video.ts'
 import type { VideoReadBucket } from './output.ts'
@@ -8,19 +8,22 @@ import type { VideoReadBucket } from './output.ts'
 const g = videoGenerations
 const debit = alias(videoCreditOperations, 'debit')
 const refund = alias(videoCreditOperations, 'refund')
-const fields = { id: g.id, inputAssetId: g.imageAssetId, templateSlug: g.templateSlug, title: g.templateTitle, createdAt: g.createdAt,
+const fields = { id: g.id, entitlementOrderId: g.entitlementOrderId, inputAssetId: g.imageAssetId,
+  templateId: g.templateId, terminalAt: g.terminalAt, templateSlug: g.templateSlug, title: g.templateTitle, createdAt: g.createdAt,
   status: g.status, phase: g.providerPhase, error: g.errorCode, asset: videoAssets.id, outputUnavailable: videoAssets.outputUnavailable,
-  key: videoAssets.objectKey, size: videoAssets.byteSize, hash: videoAssets.contentHash,
+  size: videoAssets.byteSize,
   width: videoAssets.width, height: videoAssets.height, durationMs: videoAssets.durationMs,
   charged: debit.spendableQuantity, restored: refund.spendableQuantity }
 
 function availableOutput() {
   return and(eq(g.outputAssetId, videoAssets.id), eq(g.userId, videoAssets.userId), eq(videoAssets.kind, 'output_video'),
-    eq(videoAssets.status, 'available'), or(isNull(videoAssets.expiresAt), gt(videoAssets.expiresAt, new Date())))
+    eq(videoAssets.status, 'available'), eq(videoAssets.contentType, 'video/mp4'), gt(videoAssets.byteSize, 0),
+    or(isNull(videoAssets.expiresAt), gt(videoAssets.expiresAt, new Date())))
 }
 
-function creationQuery(database: Database) {
-  return database.select(fields).from(g).leftJoin(videoAssets, availableOutput())
+function creationQuery(database: Database, verifyObject = false) {
+  return database.select({ ...fields, key: verifyObject ? videoAssets.objectKey : sql<null>`null`,
+    hash: verifyObject ? videoAssets.contentHash : sql<null>`null` }).from(g).leftJoin(videoAssets, availableOutput())
     .leftJoin(debit, and(eq(debit.generationId, g.id), eq(debit.operationType, 'consume'), eq(debit.status, 'completed')))
     .leftJoin(refund, and(eq(refund.generationId, g.id), eq(refund.operationType, 'return'), eq(refund.status, 'completed')))
 }
@@ -39,32 +42,23 @@ function failure(code: string | null): [Creation['errorCategory'], string] {
 
 type CreationRow = Awaited<ReturnType<typeof creationQuery>>[number]
 
-async function outputMissing(database: Database, row: CreationRow, source?: VideoReadBucket, listRead = false) {
-  if (!row.asset || !row.key || !row.size || !row.hash || !source) return true
-  let missing: boolean
-  try { missing = !await verifiedOutputHead(source, { key: row.key, size: row.size, hash: row.hash }) }
-  catch (error) {
-    // Fail closed for this card. An interrupted HEAD is not evidence for changing the durable flag.
-    if (listRead) return true
-    throw error
-  }
-  if (row.outputUnavailable !== missing) {
-    await database.update(videoAssets).set({ outputUnavailable: missing }).where(and(
-      eq(videoAssets.id, row.asset), eq(videoAssets.status, 'available'), eq(videoAssets.outputUnavailable, !missing)))
-  }
-  return missing
+export async function recordOutputAvailability(database: Database, userId: string, id: string, unavailable: boolean) {
+  await database.update(videoAssets).set({ outputUnavailable: unavailable }).where(and(
+    eq(videoAssets.id, id), eq(videoAssets.userId, userId), eq(videoAssets.kind, 'output_video'), eq(videoAssets.status, 'available'),
+    eq(videoAssets.outputUnavailable, !unavailable)))
 }
 
-async function publicCreation(database: Database, row: CreationRow, source?: VideoReadBucket, listRead = false): Promise<Creation> {
+function publicCreation(row: CreationRow, outputReady: boolean): Creation {
   let status: Creation['status']
   switch (row.status) {
     case 'submitting': status = 'queued'; break
     case 'processing': status = row.phase === 'IN_QUEUE' ? 'queued' : 'processing'; break
     case 'submission_unknown': status = 'recovering'; break
     case 'storing': status = 'saving'; break
-    default: status = row.status
+    case 'queued': case 'failed': case 'succeeded': status = row.status; break
+    default: status = 'needs_review'
   }
-  const missing = status === 'succeeded' && await outputMissing(database, row, source, listRead)
+  const missing = status === 'succeeded' && !outputReady
   if (missing) status = 'needs_review'
   let message: string | null = null
   let errorCategory: Creation['errorCategory'] = null
@@ -76,34 +70,50 @@ async function publicCreation(database: Database, row: CreationRow, source?: Vid
       : status === 'recovering' ? 'We’re checking the status of your existing generation.' : 'Your generation is awaiting review.'
   }
   const ready = status === 'succeeded'
-  return { id: row.id, inputAssetId: row.inputAssetId, templateSlug: row.templateSlug!, title: row.title!, createdAt: row.createdAt.toISOString(), status, message,
+  return { id: row.id, fundingSource: row.entitlementOrderId ? 'generate_once' : 'credits', inputAssetId: row.inputAssetId,
+    templateId: row.templateId, templateSlug: row.templateSlug, title: row.title || row.templateSlug || 'Video creation',
+    createdAt: row.createdAt.toISOString(), completedAt: row.status === 'succeeded' ? row.terminalAt?.toISOString() ?? null : null,
+    fileSizeBytes: ready ? row.size : null, status, message,
     errorCategory, chargedCredits: row.charged, restoredCredits: row.restored,
     durationSeconds: ready && row.durationMs ? row.durationMs / 1000 : null, width: ready ? row.width : null, height: ready ? row.height : null,
     videoUrl: ready && row.asset ? `/api/video/assets/${encodeURIComponent(row.asset)}` : null }
 }
 
 export async function getCreation(database: Database, userId: string, id: string, bucket?: VideoReadBucket) {
-  const [row] = await creationQuery(database).where(and(eq(g.id, id), eq(g.userId, userId), isNotNull(g.templateId)))
-  return row ? publicCreation(database, row, bucket) : null
+  const [row] = await creationQuery(database, true).where(and(eq(g.id, id), eq(g.userId, userId)))
+  if (!row) return null
+  let ready = false
+  if (row.status === 'succeeded' && row.asset && row.key && row.size && row.hash && bucket) {
+    ready = !!await verifiedOutputHead(bucket, { key: row.key, size: row.size, hash: row.hash })
+    const unavailable = !ready
+    if (row.outputUnavailable !== unavailable) await recordOutputAvailability(database, userId, row.asset, unavailable)
+  }
+  return publicCreation(row, ready)
 }
 
-export async function listCreations(database: Database, userId: string, before?: { time: number, id: string }, bucket?: VideoReadBucket, filter: CreationFilter = 'all') {
+// The Worker has already verified R2 before registering the asset. Live integrity checks are on detail and media reads.
+export async function listCreations(database: Database, userId: string, before?: { time: number, id: string }, bucket?: VideoReadBucket,
+  filter: CreationFilter = 'all', ids?: string[]) {
   const date = before && new Date(before.time)
-  // Detail and library reads record missing output. Progress pages can then select review items before applying the cursor.
-  const predicate = filter === 'completed' ? eq(g.status, 'succeeded') : filter === 'failed' ? eq(g.status, 'failed')
-    : filter === 'in-progress' ? and(ne(g.status, 'failed'), or(ne(g.status, 'succeeded'), isNull(videoAssets.id),
-      eq(videoAssets.byteSize, 0), eq(videoAssets.outputUnavailable, true))) : undefined
-  const rows = await creationQuery(database).where(and(eq(g.userId, userId), isNotNull(g.templateId), predicate,
+  const owner = eq(g.userId, userId)
+  const predicate = filter === 'completed' ? and(eq(g.status, 'succeeded'), bucket ? eq(videoAssets.outputUnavailable, false) : sql`0`)
+    : filter === 'failed' ? eq(g.status, 'failed')
+    : filter === 'in-progress' ? inArray(g.status, ['queued', 'submitting', 'processing', 'storing']) : undefined
+  const rows = await creationQuery(database).where(and(owner, predicate, ids ? inArray(g.id, ids) : undefined,
     before && date ? or(lt(g.createdAt, date), and(eq(g.createdAt, date), lt(g.id, before.id))) : undefined))
-    .orderBy(desc(g.createdAt), desc(g.id)).limit(21)
-  const last = rows[19]
-  const items = await Promise.all(rows.slice(0, 20).map(row => publicCreation(database, row, bucket, true)))
-  return { items: items.filter(item => matchesCreationFilter(item.status, filter)), next: rows.length > 20 && last ? `${last.createdAt.getTime()}.${last.id}` : null }
+    .orderBy(desc(g.createdAt), desc(g.id)).limit(creationPageSize + 1)
+  const last = rows[creationPageSize - 1]
+  const items = rows.slice(0, creationPageSize).map(row => publicCreation(row, !!bucket && row.outputUnavailable === false))
+  const next = rows.length > creationPageSize && last ? `${last.createdAt.getTime()}.${last.id}` : null
+  // An empty subset can still belong to a non-empty library. Probe only the owner's index.
+  const hasHistory = items.length > 0 || ((!!ids || !!before || filter !== 'all')
+    && (await database.select({ id: g.id }).from(g).where(owner).limit(1)).length > 0)
+  return { items, next, hasHistory }
 }
 
 export async function ownedOutput(database: Database, userId: string, id: string) {
   const [row] = await database.select({ key: videoAssets.objectKey, size: videoAssets.byteSize, hash: videoAssets.contentHash,
-    taskId: g.id, templateSlug: g.templateSlug }).from(videoAssets)
+    outputUnavailable: videoAssets.outputUnavailable, taskId: g.id, templateSlug: g.templateSlug }).from(videoAssets)
     .innerJoin(g, availableOutput()).where(and(eq(videoAssets.id, id), eq(g.userId, userId), eq(g.status, 'succeeded')))
   return row
 }
@@ -130,7 +140,7 @@ function attachmentName(templateSlug: string | null, taskId: string) {
   return `reelbam-${safe(templateSlug ?? '').slice(0, 64) || 'video'}-${safe(taskId.replace(/^gen_/, '')).slice(0, 12) || 'output'}.mp4`
 }
 
-export async function outputResponse(asset: NonNullable<Awaited<ReturnType<typeof ownedOutput>>>,
+export async function outputResponse(asset: Omit<NonNullable<Awaited<ReturnType<typeof ownedOutput>>>, 'outputUnavailable'>,
   bucket: VideoReadBucket, request: Headers, download: boolean, head = false) {
   const privateHeaders = { 'cache-control': 'private, no-store' }
   const missing = () => new Response(null, { status: 404, headers: privateHeaders })

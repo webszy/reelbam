@@ -13,6 +13,7 @@ import type { CreditQuoteSnapshot } from '../credits/contract.ts'
 import {
   billingRefundCreditAdjustments,
   entitlementGrants,
+  generationEntitlements,
   users,
 } from './billing.ts'
 
@@ -163,6 +164,8 @@ export const videoGenerations = sqliteTable(
     retailCurrency: text('retail_currency'),
     providerPhase: text('provider_phase'),
     startedAt: integer('started_at', { mode: 'timestamp' }),
+    // Null selects the original Credits settlement path, including historical zero-credit fixtures.
+    entitlementOrderId: text('entitlement_order_id').references(() => generationEntitlements.orderId),
     quotedCredits: integer('quoted_credits').notNull(),
     quoteSnapshot: text('quote_snapshot', { mode: 'json' }).$type<CreditQuoteSnapshot>().notNull(),
     mode: text('mode').notNull(),
@@ -181,6 +184,8 @@ export const videoGenerations = sqliteTable(
   table => [
     uniqueIndex('video_generations_user_idempotency_key_unique')
       .on(table.userId, table.idempotencyKey),
+    uniqueIndex('video_generations_active_entitlement_unique').on(table.entitlementOrderId)
+      .where(sql`${table.entitlementOrderId} is not null and ${table.status} != 'failed'`),
     index('video_generations_user_created_idx').on(table.userId, table.createdAt),
     index('video_generations_image_status_idx').on(table.imageAssetId, table.status).where(sql`${table.imageAssetId} is not null`),
     index('video_generations_cost_day_idx').on(table.createdAt).where(sql`${table.estimatedCostMicros} is not null`),
@@ -219,6 +224,7 @@ export const videoGenerations = sqliteTable(
     check('video_generations_idempotency_key_check', sql`length(${table.idempotencyKey}) > 0`),
     check('video_generations_input_hash_check', sql`length(${table.canonicalInputHash}) = 64`),
     check('video_generations_route_version_check', sql`${table.routeSnapshotVersion} >= 1`),
+    check('video_generations_entitlement_charge_check', sql`${table.entitlementOrderId} is null or ${table.quotedCredits} = 0`),
     check('video_generations_quoted_credits_check', sql`${table.quotedCredits} >= 0`),
     check('video_generations_status_version_check', sql`${table.statusVersion} >= 1`),
     check(

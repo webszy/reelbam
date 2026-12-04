@@ -84,6 +84,9 @@ test('MIME, declared size, file bytes and a video track are checked before publi
     [MOCK_FIXTURE_BYTES, { 'content-type': 'text/html' }, 0],
     ['{"error":true}', { 'content-type': 'application/json' }, 0],
     [MOCK_FIXTURE_BYTES, { 'content-length': String(MAX_VIDEO_BYTES + 1) }, 0],
+    [new Uint8Array(), {}, 1],
+    [MOCK_FIXTURE_BYTES.slice(0, -20), {}, 1],
+    ['<html>error</html>', { 'content-type': 'video/mp4' }, 1],
     ['this is not an MP4', { 'content-type': 'video/mp4' }, 1],
     [audioOnly, { 'content-type': 'video/mp4' }, 1],
     [MOCK_FIXTURE_BYTES, { 'content-length': String(MOCK_FIXTURE_BYTES.length + 1) }, 1],
@@ -182,6 +185,7 @@ test('parallel unknown-length multipart transfers converge on one checked R2 obj
         const request = async () => {
           if (!network) throw Error('unexpected download')
           if (mode) {
+            if (mode === 'decoded') return new Response(MOCK_FIXTURE_BYTES, { headers: { 'content-encoding': 'gzip', 'content-length': '123' } })
             const bytes = mode === 'truncated' ? MOCK_FIXTURE_BYTES.slice(0, 100) : MOCK_FIXTURE_BYTES
             return new Response(new ReadableStream({ start(c) { c.enqueue(bytes); c.close() } }),
               { headers: { 'content-type': 'video/mp4', 'content-length': String(MOCK_FIXTURE_BYTES.length) } })
@@ -219,7 +223,12 @@ test('parallel unknown-length multipart transfers converge on one checked R2 obj
     for (const override of [{ assetId: 'other' }, { generationId: 'other' }, { providerModelId: 'other' }, { expectedHash: '0'.repeat(64) }]) {
       await assert.rejects(persist(override), /storage_object_mismatch/)
     }
-    await assert.rejects(persist({}, false, { ...output, fileSize: 10 }), /storage_object_mismatch/)
+    assert.equal((await persist({}, false, { ...output, fileSize: 10 })).byteSize, padding.length + MOCK_FIXTURE_BYTES.length)
+    for (const mode of ['known', 'decoded']) {
+      const result = await persist({ objectKey: mode }, true, { ...output, fileSize: MAX_VIDEO_BYTES + 1 }, mode)
+      assert.equal(result.byteSize, MOCK_FIXTURE_BYTES.length)
+      assert.equal(result.method, mode === 'decoded' ? 'multipart' : 'fixed')
+    }
     await bucket.put('legacy', MOCK_FIXTURE_BYTES, { httpMetadata: { contentType: 'video/mp4' },
       sha256: createHash('sha256').update(MOCK_FIXTURE_BYTES).digest('hex') })
     await assert.rejects(persist({ objectKey: 'legacy' }), /storage_object_mismatch/)

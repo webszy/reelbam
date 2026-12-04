@@ -1,6 +1,6 @@
-import type { GenerationAccess } from '../../shared/creation.ts'
+import type { GenerationAccess, TemplatePurchase } from '../../shared/creation.ts'
 import type { ImageUploadState, SelectedInputImage } from '../components/generator/single-image/types.ts'
-import { draftLifetime, forgetLoginPhoto, readLoginPhoto, saveLoginPhoto, sweepLoginPhotos } from '../utils/video-draft.ts'
+import { draftLifetime, forgetLoginPhoto, readLoginPhoto, takeLoginPhoto, saveLoginPhoto, sweepLoginPhotos, type LoginPhoto } from '../utils/video-draft.ts'
 import { trackCreation } from '../utils/creation-analytics.ts'
 
 export function readDraft<T>(key: string): T | null {
@@ -44,10 +44,15 @@ export function useVideoPhoto(slug: string, user: Ref<string | null>, access: Re
     writeDraft(guestKey, null)
     clearTimeout(expiry)
   }
+  function forgetOwnerPhoto(owner: string) {
+    const draft = readDraft<{ photoKey?: string }>(assetKey(owner))
+    if (draft?.photoKey?.startsWith(`checkout:${owner}:${slug}:`)) void forgetLoginPhoto(draft.photoKey)
+    writeDraft(assetKey(owner), null)
+  }
   function reset() {
     clearLocal()
     forgetGuest()
-    if (user.value) writeDraft(assetKey(user.value), null)
+    if (user.value) forgetOwnerPhoto(user.value)
   }
   function selectImage(image: SelectedInputImage | null) {
     if (locked.value) return
@@ -55,51 +60,67 @@ export function useVideoPhoto(slug: string, user: Ref<string | null>, access: Re
     if (!image?.file || image.isSample) return
     selected.value = image
     uploadState.value = 'selected'
-    if (!user.value && !writeDraft(guestKey, { key: crypto.randomUUID(), expires: Date.now() + draftLifetime })) {
-      notice.value = 'Browser storage is unavailable. If sign-in opens a new page, please select your photo again.'
-    }
   }
   async function saveForLogin() {
     const image = selected.value
-    const draft = readDraft<{ key: string, expires: number }>(guestKey)
-    if (user.value || !image?.file || !draft) return
+    if (user.value || !image?.file) return
+    forgetGuest()
+    const key = crypto.randomUUID()
     const expires = Date.now() + draftLifetime
-    writeDraft(guestKey, { key: draft.key, expires })
+    if (!writeDraft(guestKey, { key, expires })) {
+      notice.value = 'If sign-in opens a new page, please select your photo again.'
+      return
+    }
     try {
-      await saveLoginPhoto({ key: draft.key, expires, file: image.file, width: image.width, height: image.height })
-      if (selected.value !== image || !readDraft(guestKey)) { await forgetLoginPhoto(draft.key); return }
+      await saveLoginPhoto({ key, expires, file: image.file, width: image.width, height: image.height })
+      if (readDraft<{ key: string }>(guestKey)?.key !== key) { await forgetLoginPhoto(key); return }
       clearTimeout(expiry)
-      expiry = setTimeout(() => { void forgetLoginPhoto(draft.key) }, Math.max(0, expires - Date.now()))
+      expiry = setTimeout(() => { void forgetLoginPhoto(key) }, Math.max(0, expires - Date.now()))
     }
     catch { notice.value = 'If sign-in opens a new page, please select your photo again.' }
   }
   async function restore(owner: string | null, previous?: string | null) {
     const local = !previous && selected.value?.file ? selected.value : null
+    const retainedUrl = local ? restoredUrl : undefined
+    if (local) restoredUrl = undefined
     clearLocal()
-    if (previous && previous !== owner) { writeDraft(assetKey(previous), null); forgetGuest() }
-    if (!owner) return
+    if (previous && previous !== owner) { forgetOwnerPhoto(previous); forgetGuest() }
     const revision = version
-    const draft = readDraft<{ key: string, expires: number }>(guestKey)
+    const draft = readDraft<{ key: string, expires: number, owner?: string }>(guestKey)
+    if (!owner) {
+      if (draft && !draft.owner && draft.expires > Date.now() && (login.isOpen.value || login.destination?.value)) {
+        const photo = await readLoginPhoto(draft.key).catch(() => null)
+        if (photo && version === revision) selectRestored(photo)
+      }
+      return
+    }
     if (local) {
+      restoredUrl = retainedUrl
       selected.value = local
       uploadState.value = 'selected'
       forgetGuest()
       return
     }
     if (draft) {
-      const photo = draft.expires > Date.now() ? await readLoginPhoto(draft.key).catch(() => null) : null
+      writeDraft(guestKey, null)
+      const photo = draft.expires > Date.now() && (!draft.owner || draft.owner === owner)
+        ? await takeLoginPhoto(draft.key).catch(() => null) : null
       if (version !== revision) return
-      forgetGuest()
+      if (!photo) void forgetLoginPhoto(draft.key)
       if (photo?.file && photo.expires > Date.now()) {
-        restoredUrl = URL.createObjectURL(photo.file)
-        selected.value = { id: photo.key, file: photo.file, name: photo.file.name, mimeType: photo.file.type,
-          sizeBytes: photo.file.size, width: photo.width, height: photo.height, previewUrl: restoredUrl }
-        uploadState.value = 'selected'
+        selectRestored(photo)
         return
       }
       notice.value = 'Please select your photo again to continue.'
     }
-    const saved = readDraft<Omit<SelectedInputImage, 'file' | 'previewUrl'>>(assetKey(owner))
+    const saved = readDraft<Omit<SelectedInputImage, 'file' | 'previewUrl'> & { photoKey?: string }>(assetKey(owner))
+    if (saved?.photoKey?.startsWith(`checkout:${owner}:${slug}:`)) {
+      const photo = await readLoginPhoto(saved.photoKey).catch(() => null)
+      if (version !== revision) return
+      if (photo && photo.expires > Date.now()) selectRestored(photo)
+      else { forgetOwnerPhoto(owner); notice.value = 'Your photo draft expired. Please select a photo to continue.' }
+      return
+    }
     if (!saved || !/^img_[\w-]{1,100}$/.test(saved.id)) return
     const url = `/api/video/assets/${encodeURIComponent(saved.id)}`
     controller = new AbortController()
@@ -113,6 +134,31 @@ export function useVideoPhoto(slug: string, user: Ref<string | null>, access: Re
     catch {
       if (version === revision) notice.value = 'Your saved upload is unavailable. Please select your photo again.'
     }
+  }
+  async function saveForCheckout() {
+    const image = selected.value
+    const owner = user.value
+    if (!image?.file || !owner) return
+    const key = `checkout:${owner}:${slug}:${crypto.randomUUID()}`
+    await saveLoginPhoto({ key, expires: Date.now() + draftLifetime, file: image.file, width: image.width, height: image.height })
+    if (user.value !== owner || image !== selected.value) { await forgetLoginPhoto(key); throw new Error('Selection changed') }
+    if (!writeDraft(assetKey(owner), { photoKey: key })) { await forgetLoginPhoto(key); throw new Error('Photo draft storage unavailable') }
+  }
+  function restorePurchasedImage(image: NonNullable<TemplatePurchase['image']>) {
+    if (!user.value || locked.value || assetId.value === image.id) return
+    clearLocal()
+    const saved = { ...image, name: 'Checkout photo' }
+    assetId.value = image.id
+    selected.value = { ...saved, previewUrl: `/api/video/assets/${encodeURIComponent(image.id)}` }
+    uploadState.value = 'ready'
+    forgetOwnerPhoto(user.value)
+    writeDraft(assetKey(user.value), saved)
+  }
+  function selectRestored(photo: LoginPhoto) {
+    restoredUrl = URL.createObjectURL(photo.file)
+    selected.value = { id: photo.key, file: photo.file, name: photo.file.name, mimeType: photo.file.type,
+      sizeBytes: photo.file.size, width: photo.width, height: photo.height, previewUrl: restoredUrl }
+    uploadState.value = 'selected'
   }
   async function upload() {
     const image = selected.value
@@ -132,11 +178,13 @@ export function useVideoPhoto(slug: string, user: Ref<string | null>, access: Re
       const savedPhoto = { id: saved.assetId, name, sizeBytes, mimeType, width, height }
       assetId.value = saved.assetId
       selected.value = { ...savedPhoto, previewUrl: `/api/video/assets/${encodeURIComponent(saved.assetId)}` }
+      forgetOwnerPhoto(owner)
       writeDraft(assetKey(owner), savedPhoto)
       if (restoredUrl) URL.revokeObjectURL(restoredUrl)
       restoredUrl = undefined
       uploadState.value = 'ready'
       trackCreation('image_upload_succeeded', slug)
+      return saved.assetId
     }
     catch (cause) {
       if (version !== revision || owner !== user.value) return
@@ -155,8 +203,16 @@ export function useVideoPhoto(slug: string, user: Ref<string | null>, access: Re
   }
   onMounted(() => {
     void sweepLoginPhotos()
-    watch(login.isOpen, (open) => { if (open) void saveForLogin() })
+    watch(login.isOpen, (open) => {
+      if (open && !readDraft(guestKey)) void saveForLogin()
+      if (!open && !user.value) forgetGuest()
+    })
   })
+  async function openLogin() {
+    const revision = version
+    await saveForLogin()
+    if (version === revision && !user.value) login.open()
+  }
   onBeforeUnmount(() => { clearLocal(); clearTimeout(expiry) })
-  return { selected, selectImage, assetId, uploadState, uploadError, notice, upload, restore, reset, login: login.open }
+  return { selected, selectImage, assetId, uploadState, uploadError, notice, upload, restore, reset, saveForCheckout, restorePurchasedImage, login: openLogin }
 }

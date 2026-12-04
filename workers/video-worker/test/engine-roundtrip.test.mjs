@@ -104,7 +104,7 @@ async function exerciseFalTemplate(slug, inline = false) {
       return Response.json({ request_id: requestId, status: 'IN_QUEUE', status_url: base + '/status', response_url: base })
     }
     if (req.url === base + '/status') return Response.json({ request_id: requestId, status: pollingAllowed ? 'COMPLETED' : 'IN_QUEUE', metrics: { inference_time: 3.2 } })
-    if (req.url === base) return Response.json({ video: { url: media, file_size: MOCK_FIXTURE_BYTES.length } })
+    if (req.url === base) return Response.json({ video: { url: media, file_size: MOCK_FIXTURE_BYTES.length - 12 } })
     if (req.url === media) {
       downloads++
       if (downloads === 1) return new Response(new ReadableStream({ start(c) { c.enqueue(MOCK_FIXTURE_BYTES.slice(0, 90)); c.close() } }))
@@ -136,7 +136,7 @@ async function exerciseFalTemplate(slug, inline = false) {
     const access = `/api/video/access?template=${slug}`
     const { quoteTag } = await (await api(access)).json()
     assert.match(quoteTag, /^"[a-f0-9]{64}"$/)
-    const allowed = { quoteTag, tester: true, enabled: true, uploadAllowed: true, creditCost: 13, testCredits: 26, reason: null }
+    const allowed = { quoteTag, purchase: null, topUp: null, availableCredits: 26, tester: true, enabled: true, uploadAllowed: true, creditCost: 13, testCredits: 26, reason: null }
     assert.deepEqual(await (await api(access)).json(), allowed)
     web.GENERATION_ENABLE_FAL = 'false'
     assert.deepEqual(await (await api(access)).json(), { ...allowed, enabled: false, uploadAllowed: false, reason: 'model_unavailable' })
@@ -335,7 +335,7 @@ async function exerciseFalTemplate(slug, inline = false) {
     assert.equal(partial.status, 200)
     assert.equal(partial.headers.get('cache-control'), 'private, no-store')
     const { items } = await partial.json()
-    assert.deepEqual(items.map(item => [item.id, item.status, item.videoUrl]), [[id, 'needs_review', null]])
+    assert.deepEqual(items, [done]) // List reads use the verified registration. Detail and media reads check live R2 below.
     assert.doesNotMatch(JSON.stringify(items), /fixture R2 read failure/)
     assert.equal((await binding.prepare('select output_unavailable from video_assets where object_key=?').bind(output.key).first()).output_unavailable, 0)
     assert.deepEqual((await (await api('/api/video/generations?filter=completed')).json()).items, [done])

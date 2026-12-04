@@ -13,6 +13,8 @@ export const billingProductKinds = [
 export type BillingProductKind = (typeof billingProductKinds)[number]
 
 export interface SingleGenerationScope {
+  readonly providerModelRevision?: number
+  readonly providerModelId?: string
   readonly successfulGenerations: 1
   readonly templateId: string
   readonly templateVersion: number
@@ -24,10 +26,13 @@ export interface SingleGenerationScope {
 
 export type OrderProductSnapshot = {
   readonly productKey: string
+  readonly live?: boolean
+  readonly checkoutOrigin?: string
+  readonly providerPriceId?: string
   readonly providerProductId: string
 } & (
-  | { readonly productType: 'credit_pack' }
-  | { readonly productType: 'single_generation', readonly generation: SingleGenerationScope }
+  | { readonly productType: 'credit_pack', readonly returnTemplateSlug?: string }
+  | { readonly productType: 'single_generation', readonly templateSlug?: string, readonly generation: SingleGenerationScope }
 )
 
 export const billingTypes = [
@@ -46,6 +51,7 @@ export type BillingInterval = (typeof billingIntervals)[number]
 
 export const billingProviders = [
   'creem',
+  'stripe',
 ] as const
 
 export type BillingProvider = (typeof billingProviders)[number]

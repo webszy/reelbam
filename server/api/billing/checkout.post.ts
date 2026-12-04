@@ -1,24 +1,23 @@
 import type { CheckoutResponse } from '../../types/api'
 import { runDatabaseOperation } from '../../database/client'
 import {
-  assertCreemPaymentEnabled,
-  parseCheckoutPriceCode,
+  parsePurchaseIntent,
   parseIdempotencyKey,
 } from '../../services/billing-checkout'
 import { ensureLocalUser } from '../../services/users'
-import { handleCheckoutError } from '../../utils/errors'
+import { checkoutOrigin, stripeProvider } from '../../utils/zBilling/providers/stripe'
+import { requireSameOrigin } from '../../utils/video-access'
+import { AppError, handleCheckoutError } from '../../utils/errors'
 import { initiateCheckout } from '../../utils/zBilling/application/create-checkout'
 
 export default defineEventHandler(async (event): Promise<CheckoutResponse> => {
   setResponseHeader(event, 'cache-control', 'no-store')
 
+  requireSameOrigin(event)
   try {
-    // Server-side guard is authoritative; disabling the button alone is not
-    // sufficient because callers can invoke this endpoint directly.
-    assertCreemPaymentEnabled(useRuntimeConfig(event).creemPaymentEnabled)
-
     const localUser = await ensureLocalUser(event)
-
+    if (useRuntimeConfig(event).stripePaymentEnabled !== true) throw new AppError('SERVICE_UNAVAILABLE')
+    const env = event.context.cloudflare?.env ?? {}
     const rawKey = getHeader(event, 'idempotency-key')
       ?? getHeader(event, 'Idempotency-Key')
     const idempotencyKey = parseIdempotencyKey(
@@ -26,23 +25,22 @@ export default defineEventHandler(async (event): Promise<CheckoutResponse> => {
     )
 
     const body = await readBody(event)
-    const priceCode = parseCheckoutPriceCode(body)
+    const intent = parsePurchaseIntent(body)
 
     const result = await runDatabaseOperation(event, database =>
       initiateCheckout({
-        event,
+        origin: checkoutOrigin(env),
+        provider: stripeProvider(env),
         database,
-        localUser,
-        priceCode,
+        userId: localUser.id,
+        intent,
         idempotencyKey,
       }),
     )
 
     return {
       success: true,
-      data: {
-        checkoutUrl: result.checkoutUrl,
-      },
+      data: result,
     }
   }
   catch (error) {

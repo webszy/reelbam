@@ -33,7 +33,7 @@
     "APP_ENVIRONMENT": "production",
     "APP_URL": "https://reelbam-preview.cycceme.workers.dev",
     "NUXT_PUBLIC_SITE_URL": "https://reelbam-preview.cycceme.workers.dev",
-    "NUXT_CREEM_PAYMENT_ENABLED": "false",
-    "NUXT_PUBLIC_CREEM_PAYMENT_ENABLED": "false"
+    "NUXT_STRIPE_PAYMENT_ENABLED": "false",
+    "NUXT_PUBLIC_STRIPE_PAYMENT_ENABLED": "false"
   }
 }

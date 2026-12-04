@@ -21,7 +21,8 @@ export interface PublicUserDto {
 
 export type MeResponse = ApiResponse<PublicUserDto & { credits: number }>
 export type CheckoutErrorCode
-  = | 'INVALID_IDEMPOTENCY_KEY'
+  = | 'INVALID_PURCHASE'
+    | 'INVALID_IDEMPOTENCY_KEY'
     | 'CHECKOUT_EMAIL_REQUIRED'
     | 'IDEMPOTENCY_KEY_REUSED'
     | 'CHECKOUT_IN_PROGRESS'
@@ -30,6 +31,7 @@ export type CheckoutErrorCode
     | EnvelopeErrorCode
 
 export interface CheckoutSuccessData {
+  orderId: string
   checkoutUrl: string
 }
 
@@ -53,7 +55,7 @@ export interface CheckoutProviderFieldDifference {
  * excludes request headers, API keys, customer data, and raw response bodies.
  */
 export interface CheckoutProviderDetails {
-  provider: 'creem'
+  provider: 'stripe'
   stage: CheckoutProviderStage
   httpStatus: number | null
   traceId: string | null
@@ -94,6 +96,10 @@ export type CheckoutResponse
  * Never includes provider payloads, amounts, or cross-user existence hints.
  */
 export interface BillingOrderStatusData {
+  generationState?: import('../../shared/creation').TemplatePurchase['state']
+  fulfillment: 'pending' | 'fulfilled' | 'legacy'
+  productType: 'credit_pack' | 'single_generation' | null
+  templateSlug: string | null
   orderId: string
   status: BillingOrderStatus
 }
@@ -196,7 +202,7 @@ export interface BillingHistoryPaymentDetails {
   status: BillingOrderStatus
   orderedAt: string
   paidAt: string | null
-  processorName: 'Creem'
+  processorName: 'Creem' | 'Stripe'
   credits: BillingHistoryPaymentCredits
   refund: BillingHistoryPaymentRefundFacts | null
 }

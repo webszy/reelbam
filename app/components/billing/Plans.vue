@@ -2,7 +2,7 @@
 import { formatProductPrice, listCreditPacks } from '~~/shared/billing-catalog'
 
 const config = useRuntimeConfig()
-const checkoutEnabled = config.public.clerkConfigured && config.public.creemPaymentEnabled
+const checkoutEnabled = config.public.clerkConfigured && config.public.stripePaymentEnabled
 const { data: availability } = await useFetch('/api/billing/credit-packs', { immediate: checkoutEnabled })
 const purchasable = computed(() => new Set(checkoutEnabled ? availability.value?.purchasable : []))
 const purchasesUnavailable = computed(() => purchasable.value.size === 0)

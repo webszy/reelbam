@@ -14,17 +14,18 @@ import {
 } from '@reelbam/data/credits/contract'
 import { commitConsumePlan, prepareConsumeCharge } from '@reelbam/data/credits/consume'
 import { floorToSqliteMs, LedgerCommitUnknown } from '@reelbam/data/credits/runtime'
-import { listChargeCandidates, videoTestCreditPrefix } from '@reelbam/data/credits/spendable'
+import { getAvailableCredits, listChargeCandidates, videoTestCreditPrefix } from '@reelbam/data/credits/spendable'
 import { dispatchOutboxRow } from '@reelbam/data/video/dispatch'
 import { generationInsert, outboxInsert } from '@reelbam/data/video/durable'
 import type { VideoQueueSender } from '@reelbam/data/video/protocol'
 import { readAsset, readGenerationByKey, readUser } from '@reelbam/data/video/rows'
 import { hasBudget, type GenerationBooking } from '@reelbam/data/video/admission'
 import { estimateSnapshotCost } from '@reelbam/video-core/pricing'
+import type { GenerationFunding } from '../../../shared/creation'
 import { createHash } from 'node:crypto'
 
-export function templateRequestHash(slug: string, assetId: string) {
-  return createHash('sha256').update(JSON.stringify([slug, assetId])).digest('hex')
+export function templateRequestHash(slug: string, assetId: string, funding?: GenerationFunding) {
+  return createHash('sha256').update(JSON.stringify(funding?.fundingSource === 'generate_once' ? [slug, assetId, 'generate_once', funding.entitlementId] : [slug, assetId])).digest('hex')
 }
 
 export interface CreateGenerationCommand {
@@ -36,6 +37,7 @@ export interface CreateGenerationCommand {
   readonly quote: unknown
   readonly nowMs: number
   readonly deadlineAtMs: number
+  readonly funding?: GenerationFunding
   readonly template?: GenerationBooking & { readonly routeSnapshot: RouteSnapshot }
 }
 
@@ -80,7 +82,7 @@ export async function createGeneration(
     throw error
   }
   const canonicalHash = command.template && canonical.mode === 'image-to-video'
-    ? templateRequestHash(command.template.templateSlug, canonical.imageAssetId) : hashCanonicalInput(canonical)
+    ? templateRequestHash(command.template.templateSlug, canonical.imageAssetId, command.funding) : hashCanonicalInput(canonical)
   async function replayOrFailure(reason: string): Promise<CreateGenerationResult> {
     const current = await readGenerationByKey(database, command.userId, command.idempotencyKey)
     return current ? sameOrConflict(current.canonicalInputHash, canonicalHash, current.id, current.status) : { ok: false, reason }
@@ -123,7 +125,10 @@ export async function createGeneration(
   }
   const generationId = `gen_${crypto.randomUUID()}`
   const outboxId = `obx_${crypto.randomUUID()}`
-  const grants = await listChargeCandidates(database, command.userId, now)
+  const orderId = command.funding?.fundingSource === 'generate_once' ? command.funding.entitlementId : undefined
+  if (command.funding && (!booking || (command.funding.fundingSource === 'generate_once'
+    ? !orderId || quote.creditAmount !== 0 : quote.creditAmount < 1))) return { ok: false, reason: 'invalid_quote' }
+  const grants = orderId ? [] : await listChargeCandidates(database, command.userId, now)
   const prepared = prepareConsumeCharge({
     userId: command.userId,
     generationId,
@@ -137,7 +142,7 @@ export async function createGeneration(
       quotedCredits: quote.creditAmount,
       quote,
     },
-    grants: booking ? grants.filter(grant => grant.sourceType === 'promotion' && grant.sourceId.startsWith(videoTestCreditPrefix)) : grants,
+    grants: booking && !command.funding ? grants.filter(grant => grant.sourceType === 'promotion' && grant.sourceId.startsWith(videoTestCreditPrefix)) : grants,
   })
   if (!prepared.ok) return replayOrFailure(prepared.reason)
 
@@ -145,6 +150,7 @@ export async function createGeneration(
     id: generationId,
     userId: command.userId,
     idempotencyKey: command.idempotencyKey,
+    ...(orderId ? { entitlementOrderId: orderId } : {}),
     canonicalInput: canonical,
     canonicalHash,
     route: snapshot,
@@ -169,7 +175,12 @@ export async function createGeneration(
       const changedAsset = await rejectAssets(database, command.userId, snapshot, deps.models, now)
       if (changedAsset && !changedAsset.ok) return replayOrFailure(changedAsset.reason)
       const capped = booking && !await hasBudget(database, booking, now)
-      return replayOrFailure(capped ? 'test_limit_reached' : committed.reason)
+      if (capped) return replayOrFailure('test_limit_reached')
+      if (orderId) return replayOrFailure('entitlement_unavailable')
+      if (await getAvailableCredits(database, command.userId, now, !!booking && !command.funding) < quote.creditAmount) {
+        return replayOrFailure('insufficient_credits')
+      }
+      return replayOrFailure(committed.reason)
     }
   }
   catch (error) {

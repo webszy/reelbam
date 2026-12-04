@@ -2,13 +2,15 @@ interface BalanceRequest { user: string, controller: AbortController, result: Pr
 let current: BalanceRequest | undefined
 
 export function useVideoCredits(watchSession = true) {
-  const user = useState<string | null>('video-session-user', () => null)
+  const session = useState<string | null>('video-session-user', () => null)
+  const guest = useState<string | null>('local-video-owner', () => null)
+  const user = guest.value ? guest : session
   const snapshot = useState<{ owner: string, credits: number } | null>('video-credit-balance', () => null)
   const credits = computed(() => snapshot.value?.owner === user.value ? snapshot.value?.credits ?? null : null)
 
   function refresh(force = false): Promise<void> {
     const owner = user.value
-    if (!owner) return Promise.resolve()
+    if (!owner || guest.value) return Promise.resolve()
     if (!force && current?.user === owner) return current.result
     current?.controller.abort()
     const controller = new AbortController()
@@ -25,5 +27,5 @@ export function useVideoCredits(watchSession = true) {
     if (snapshot.value?.owner !== owner) snapshot.value = null
     if (owner) void refresh()
   }, { immediate: true, flush: 'sync' }))
-  return { user, credits, refresh }
+  return { user, credits, refresh, guest }
 }

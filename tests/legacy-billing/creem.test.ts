@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { before, describe, it } from 'node:test'
-import type { Database } from '../../database/client.ts'
+import type { Database } from '../../server/database/client.ts'
 import {
   billingDisputes,
   billingOrders,
@@ -8,27 +8,27 @@ import {
   billingRefunds,
   entitlementGrants,
   entitlementTransactions,
-} from '../../database/schema/index.ts'
+} from '../../server/database/schema/index.ts'
 import type {
   EntitlementSnapshot,
   EntitlementSnapshotItem,
-} from '../../types/billing.ts'
+} from '../../server/types/billing.ts'
 import {
   computeCreemWebhookSignature,
   verifyAndNormalizeCreemWebhook,
-} from '../../utils/zBilling/application/handle-webhook.ts'
-import { evaluateCheckoutCompletedAgainstOrder } from '../../utils/zBilling/domain/order.ts'
+} from './handle-webhook.ts'
+import { evaluateCheckoutCompletedAgainstOrder } from './order.ts'
 
-type ApplyCheckoutCompleted = typeof import('../../services/billing/webhook.ts').applyCheckoutCompleted
-type ApplyRefundCreated = typeof import('../../services/billing/webhook.ts').applyRefundCreated
-type ApplyDisputeCreated = typeof import('../../services/billing/webhook.ts').applyDisputeCreated
-type BuildExpected = typeof import('../../services/billing/webhook.ts').buildExpectedOrderCreditFulfillment
-type BuildGrantId = typeof import('../../services/billing/webhook.ts').buildOrderCreditGrantId
-type BuildTxIds = typeof import('../../services/billing/webhook.ts').buildOrderCreditGrantTransactionIds
-type EnsureFulfillment = typeof import('../../services/billing/webhook.ts').ensureOrderCreditFulfillment
-type ToSqliteTimestamp = typeof import('../../services/billing/webhook.ts').toSqliteTimestamp
+type ApplyCheckoutCompleted = typeof import('./webhook.ts').applyCheckoutCompleted
+type ApplyRefundCreated = typeof import('./webhook.ts').applyRefundCreated
+type ApplyDisputeCreated = typeof import('./webhook.ts').applyDisputeCreated
+type BuildExpected = typeof import('./webhook.ts').buildExpectedOrderCreditFulfillment
+type BuildGrantId = typeof import('./webhook.ts').buildOrderCreditGrantId
+type BuildTxIds = typeof import('./webhook.ts').buildOrderCreditGrantTransactionIds
+type EnsureFulfillment = typeof import('./webhook.ts').ensureOrderCreditFulfillment
+type ToSqliteTimestamp = typeof import('./webhook.ts').toSqliteTimestamp
 type ExpectedOrderCreditFulfillment
-  = import('../../services/billing/webhook.ts').ExpectedOrderCreditFulfillment
+  = import('./webhook.ts').ExpectedOrderCreditFulfillment
 
 type TestGlobals = {
   defineEventHandler: (handler: unknown) => unknown
@@ -800,7 +800,7 @@ function expectedFor(
 
 before(async () => {
   installH3Shims()
-  const mod = await import('../../services/billing/webhook.ts')
+  const mod = await import('./webhook.ts')
   applyCheckoutCompleted = mod.applyCheckoutCompleted
   applyRefundCreated = mod.applyRefundCreated
   applyDisputeCreated = mod.applyDisputeCreated

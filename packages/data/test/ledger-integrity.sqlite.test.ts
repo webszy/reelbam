@@ -15,7 +15,7 @@ import { reconcileGrantLedger } from '../src/credits/reconcile.ts'
 import { getAvailableCredits, listChargeCandidates } from '../src/credits/spendable.ts'
 import { planCreditConsumption, videoConsumeOperationKey, videoReturnOperationKey } from '../src/credits/contract.ts'
 import { billingRefundCreditAdjustments, billingRefunds } from '../src/schema/billing.ts'
-import { applyCheckoutCompleted, applyRefundCreated, buildExpectedOrderCreditFulfillment, ensureOrderCreditFulfillment } from '../../../server/services/billing/webhook.ts'
+import { applyCheckoutCompleted, applyRefundCreated, buildExpectedOrderCreditFulfillment, ensureOrderCreditFulfillment } from '../../../tests/legacy-billing/webhook.ts'
 import {
   billingOrders, billingRefundCreditSettlements, entitlementGrants, entitlementTransactions,
   videoAttempts, videoCreditOperations, videoGenerations, videoOutbox,

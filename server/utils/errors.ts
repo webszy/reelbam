@@ -8,6 +8,7 @@ const ENVELOPE_ERROR_STATUS: Record<EnvelopeErrorCode, number> = {
 }
 
 const CHECKOUT_ERROR_STATUS: Record<CheckoutErrorCode, number> = {
+  INVALID_PURCHASE: 400,
   INVALID_IDEMPOTENCY_KEY: 400,
   CHECKOUT_EMAIL_REQUIRED: 409,
   IDEMPOTENCY_KEY_REUSED: 409,

@@ -1,4 +1,6 @@
 export interface TestGenerationSettings {
+  APP_ENVIRONMENT?: string
+  LOCAL_VIDEO_GUEST?: string
   ENABLE_REAL_VIDEO_GENERATION?: string
   GENERATION_TEST_ONLY?: string
   GENERATION_TEST_USER_IDS?: string
@@ -14,7 +16,10 @@ export function testGenerationEnabled(env: TestGenerationSettings) {
 }
 
 export function authorizedTester(env: TestGenerationSettings, userId: string) {
-  return testGenerationEnabled(env) && !!userId && (env.GENERATION_TEST_USER_IDS ?? '').split(',').some(id => id.trim() === userId)
+  const ids = (env.GENERATION_TEST_USER_IDS ?? '').split(',').map(id => id.trim())
+  const guest = env.APP_ENVIRONMENT === 'development' && env.LOCAL_VIDEO_GUEST === 'true'
+    && /^local-video-[0-9a-f]{64}$/.test(userId) && ids.includes('local-video-guests')
+  return testGenerationEnabled(env) && !!userId && (ids.includes(userId) || guest)
 }
 
 export function generationBudget(env: TestGenerationSettings) {

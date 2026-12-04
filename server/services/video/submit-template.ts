@@ -1,6 +1,7 @@
+import type { GenerationFunding } from '../../../shared/creation'
 import { createError } from 'h3'
 import type { Database } from '@reelbam/data/client'
-import { readyInputLimit, type WebVideoEnv } from './access.ts'
+import { localVideoOwner, readyInputLimit, type WebVideoEnv } from './access.ts'
 import { createGeneration, templateRequestHash } from './create-generation'
 import { generationQuoteTag, resolvePublicTemplateGeneration, templateRetail } from '../../templates/engine'
 import { getPrivateTemplateConfig } from '../../templates/private'
@@ -12,10 +13,14 @@ import { TemplateEngineError } from '@reelbam/template-core'
 import { ImageError, ownedInputImage } from '@reelbam/data/video/images'
 
 export async function submitTemplate(db: Database, env: WebVideoEnv, userId: string, key: string,
-  body: { templateSlug: string, imageAssetId: string }, confirmedQuote: string | undefined) {
+  body: { templateSlug: string, imageAssetId: string } & (GenerationFunding | { fundingSource?: undefined }), confirmedQuote: string | undefined) {
+  const funding = body.fundingSource ? body : undefined
+  const guest = localVideoOwner(env) === userId
+  if (guest && funding) throw createError({ statusCode: 401, statusMessage: 'Sign in required' })
+  const once = funding?.fundingSource === 'generate_once'
   const existing = await readGenerationByKey(db, userId, key)
   if (existing) {
-    if (existing.canonicalInputHash !== templateRequestHash(body.templateSlug, body.imageAssetId)) throw createError({ statusCode: 409, statusMessage: 'Request key already used' })
+    if (existing.canonicalInputHash !== templateRequestHash(body.templateSlug, body.imageAssetId, funding)) throw createError({ statusCode: 409, statusMessage: 'Request key already used' })
     return { id: existing.id, replay: true }
   }
   if (confirmedQuote === undefined) throw createError({ statusCode: 428, statusMessage: 'Confirm the generation quote' })
@@ -26,7 +31,7 @@ export async function submitTemplate(db: Database, env: WebVideoEnv, userId: str
   const execution = config && models.providerModel(config.providerModelId)?.execution
   if (!template || !execution) throw createError({ statusCode: 403, statusMessage: 'Test generation unavailable' })
   const retail = templateRetail(template, execution.defaultRetail)
-  if (confirmedQuote !== generationQuoteTag(template, retail.creditCost)) throw createError({ statusCode: 412, statusMessage: 'Generation quote changed' })
+  if (confirmedQuote !== generationQuoteTag(template, guest ? 0 : retail.creditCost)) throw createError({ statusCode: 412, statusMessage: 'Generation quote changed' })
   const maxBytes = await readyInputLimit(env, userId, template.slug)
   if (!maxBytes) throw createError({ statusCode: 403, statusMessage: 'Test generation unavailable' })
   let resolved
@@ -45,18 +50,19 @@ export async function submitTemplate(db: Database, env: WebVideoEnv, userId: str
     throw error
   }
   if (!resolved.retail || !resolved.estimatedCostMicros) throw createError({ statusCode: 422, statusMessage: 'Template pricing unavailable' })
-  if (confirmedQuote !== generationQuoteTag(template, resolved.creditQuote.creditAmount)) {
+  const quote = once ? { ...resolved.creditQuote, creditAmount: 0, pricingRuleId: 'generate_once' } : guest ? { ...resolved.creditQuote, creditAmount: 0, pricingRuleId: 'local-video-guest' } : resolved.creditQuote
+  if (confirmedQuote !== generationQuoteTag(template, guest ? 0 : resolved.creditQuote.creditAmount)) {
     throw createError({ statusCode: 412, statusMessage: 'Generation quote changed' })
   }
   const now = Date.now()
-  const result = await createGeneration(db, { userId, idempotencyKey: key, nowMs: now, deadlineAtMs: now + 90 * 60_000,
-    input: resolved.generationInput, quote: resolved.creditQuote, template: {
+  const result = await createGeneration(db, { userId, idempotencyKey: key, ...(funding ? { funding } : {}), nowMs: now, deadlineAtMs: now + 90 * 60_000,
+    input: resolved.generationInput, quote, template: {
       templateId: template.id, templateSlug: template.slug, templateTitle: template.title, templateVersion: resolved.templateSnapshot.templateVersion,
       routeSnapshot: resolved.routeSnapshot, estimatedCostMicros: resolved.estimatedCostMicros, singlePriceCents: resolved.retail.singlePriceCents,
       retailCurrency: resolved.retail.currency, budget: generationBudget(env),
     } }, { models, providers, queue: env.VIDEO_QUEUE! })
   if (!result.ok) {
-    const messages: Record<string, string> = { insufficient_credits: 'Insufficient test credits', test_limit_reached: 'Test budget or concurrency limit reached',
+    const messages: Record<string, string> = { entitlement_unavailable: 'One-time entitlement unavailable', insufficient_credits: 'Insufficient credits', test_limit_reached: 'Test budget or concurrency limit reached',
       asset_not_owned: 'Image unavailable', asset_not_available: 'Image unavailable', idempotency_conflict: 'Request key already used' }
     throw createError({ statusCode: messages[result.reason] ? 409 : 503, statusMessage: messages[result.reason] ?? 'Request could not be confirmed. Retry with the same image.' })
   }
