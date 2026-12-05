@@ -9,9 +9,7 @@ const createHref = featured ? `/templates/${featured.slug}#create` : '/templates
   <div class="exhibit-shell">
     <a class="exhibit-skip" href="#selected-film">Skip to video previews</a>
     <header class="exhibit-header">
-      <NuxtLink class="exhibit-brand" to="/" aria-label="ReelBam home">
-        <BrandLogo background="dark" compact-on-mobile />
-      </NuxtLink>
+      <HeaderBrand background="dark" />
       <nav class="exhibit-nav" aria-label="Main">
         <NuxtLink to="/" aria-current="page">Explore</NuxtLink>
         <NuxtLink to="/templates">Templates</NuxtLink>
@@ -54,7 +52,6 @@ const createHref = featured ? `/templates/${featured.slug}#create` : '/templates
   padding: 22px var(--margin) 32px;
   background: linear-gradient(180deg, #101110e0, #10111090 48%, transparent 82%);
 }
-.exhibit-brand { display: inline-flex; align-items: center; width: fit-content; }
 .exhibit-nav { display: flex; align-items: center; gap: clamp(18px, 2.4vw, 38px); }
 .exhibit-nav a,
 .exhibit-account :deep(a:where(:not(.nav-sign-in))),

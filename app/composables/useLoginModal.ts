@@ -1,3 +1,4 @@
+import { isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { resolvePendingLoginDestination, resolveSafeReturnTo } from '~/utils/safe-return-to'
 
 const pendingLoginKey = 'reelbam:login:returnTo'
@@ -35,7 +36,8 @@ export function useLoginModal() {
     try { sessionStorage.removeItem(pendingLoginKey) } catch { /* Storage may be disabled. */ }
   }
 
-  function finish(target: string | null) {
+  async function finish(target: string | null) {
+    const loginRoute = isLoginPage.value ? route.value : null
     clear()
     if (!target) return
     const { path, query, hash, href } = router.resolve(target)
@@ -49,7 +51,11 @@ export function useLoginModal() {
       window.location.replace(href)
       return
     }
-    return router.replace(location)
+    const failure = await router.replace(location)
+    // Clerk can navigate to the current /login again while this return is in flight.
+    if (route.value === loginRoute && isNavigationFailure(failure, NavigationFailureType.cancelled)) {
+      window.location.replace(href)
+    }
   }
 
   function close() {
@@ -66,7 +72,7 @@ export function useLoginModal() {
       if (pending.value !== null) clear()
       return
     }
-    if (loaded && signedIn) return finish(router.resolve(target).path === '/' ? '/templates' : target)
+    if (loaded && signedIn) return finish(target)
 
     if (isLoginPage.value) {
       isOpen.value = false

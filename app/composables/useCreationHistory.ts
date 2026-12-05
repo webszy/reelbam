@@ -1,4 +1,4 @@
-import { creationPageSize, matchesCreationFilter, shouldPollCreation, type Creation, type CreationFilter } from '../../shared/creation.ts'
+import { creationPageSize, matchesCreationFilter, shouldPollCreation, type Creation, type CreationFilter } from '~~/shared/creation'
 
 type Read = 'first' | 'more' | 'poll'
 

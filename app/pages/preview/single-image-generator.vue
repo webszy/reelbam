@@ -303,9 +303,7 @@ onBeforeUnmount(() => {
     <!-- 1. Global Header (Outer Page Responsibility) -->
     <header class="site-header site-header--dark page-header">
       <div class="page-container header-bar">
-        <NuxtLink class="brand" to="/" aria-label="ReelBam home">
-          <BrandLogo background="dark" :height="22" compact-on-mobile />
-        </NuxtLink>
+        <HeaderBrand background="dark" :height="22" />
 
         <nav class="nav" aria-label="Main">
           <NuxtLink to="/templates">Templates</NuxtLink>

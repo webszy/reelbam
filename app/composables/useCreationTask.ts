@@ -1,4 +1,4 @@
-import { shouldPollCreation, type Creation } from '../../shared/creation.ts'
+import { shouldPollCreation, type Creation } from '~~/shared/creation'
 import { useVideoCredits } from './useVideoCredits.ts'
 
 interface Monitor {

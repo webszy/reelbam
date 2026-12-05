@@ -30,16 +30,26 @@ test('shipped public assets contain public template data and keep private execut
 
 async function builtPage(t, enablePreview) {
   const directory = await mkdtemp(join(tmpdir(), 'reelbam-routes-'))
-  t.after(() => rm(directory, { recursive: true, force: true }))
+  let runtime, browser, page
+  t.after(async () => {
+    try {
+      if (page && !page.isClosed()) {
+        await page.goto('about:blank')
+        await page.unrouteAll({ behavior: 'wait' })
+      }
+    } finally {
+      await browser?.close()
+      await runtime?.dispose()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
   const options = await runtimeOptions(directory, { withApp: true })
   Object.assign(options.workers[0].bindings, { APP_ENVIRONMENT: 'production',
     NUXT_PUBLIC_SITE_URL: 'https://reelbam.example', NUXT_PUBLIC_GENERATOR_PREVIEW: String(enablePreview) })
-  const runtime = new Miniflare(options)
-  t.after(() => runtime.dispose())
+  runtime = new Miniflare(options)
   const { chromium } = createRequire(import.meta.url)(process.env.REELBAM_PLAYWRIGHT || 'playwright')
-  const browser = await chromium.launch({ channel: 'chrome', headless: true })
-  t.after(() => browser.close())
-  const page = await browser.newPage({ reducedMotion: 'reduce' })
+  browser = await chromium.launch({ channel: 'chrome', headless: true })
+  page = await browser.newPage({ reducedMotion: 'reduce' })
   const writes = [], errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/*', async route => {
@@ -54,6 +64,32 @@ async function builtPage(t, enablePreview) {
   })
   return { page, writes, errors }
 }
+
+test('a signed-in Clerk callback returns to the exact destination even if its router navigation is repeated', async t => {
+  const { page } = await builtPage(t, false)
+  for (const destination of ['/', '/pricing?pack=small&tag=a%2Fb#credits']) {
+    const login = new URL('/login', origin)
+    login.searchParams.set('returnTo', destination)
+    await page.goto(login.href)
+    await page.waitForFunction(() => document.querySelector('#__nuxt')?.__vue_app__?.config.globalProperties.$nuxt.isHydrating === false)
+    const waiting = new URL(page.url())
+    assert.equal(waiting.pathname, '/login')
+    assert.equal(waiting.searchParams.get('returnTo'), destination)
+    await page.evaluate(() => {
+      const { $router, $nuxt } = document.querySelector('#__nuxt').__vue_app__.config.globalProperties
+      // Model Clerk settling its callback while the app is already navigating away.
+      const stop = $router.beforeResolve((to, from) => {
+        if (from.name === 'login' && to.name !== 'login') {
+          stop()
+          void $router.replace(from.fullPath)
+        }
+      })
+      $nuxt.payload.state['$svideo-session-user'] = 'signed-in-fixture'
+    })
+    await page.waitForURL(url => url.href === origin + destination, { timeout: 12000 })
+    await page.locator('.auth-page').waitFor({ state: 'detached', timeout: 12000 })
+  }
+})
 
 test('product routes, homepage slots, concept bookmarks, purchase actions and SEO in Chrome', { timeout: 120000 }, async t => {
   const { page, writes, errors } = await builtPage(t, false)

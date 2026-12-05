@@ -189,7 +189,7 @@ test('generation requires a recoverable key before the first debit, even across 
     return (await api(path, { headers: options.headers })).json()
   }
   const first = page(request, { storage })
-  assert.equal((await first.form.quote()).enabled, true)
+  await t.waitFor(() => assert.equal(first.form.access.value?.enabled, true), { interval: 5 })
   first.form.selectImage(photo('a.png'))
   await first.form.upload()
   await first.form.start()
@@ -198,7 +198,7 @@ test('generation requires a recoverable key before the first debit, even across 
   first.close()
 
   const next = page(request, { storage })
-  assert.equal((await next.form.quote()).enabled, true)
+  await t.waitFor(() => assert.equal(next.form.access.value?.enabled, true), { interval: 5 })
   storageFailure = 'discard'
   await next.form.start()
   assert.equal(posts, 0)
@@ -373,9 +373,9 @@ test('refund language follows the spendable return recorded by the ledger', () =
   assert.equal(returnMessage({ ...task, restoredCredits: 13 }), 'Your credits have been restored.')
 })
 
-test('login completion returns home visitors to templates and preserves a template task or pricing destination', async () => {
+test('login completion preserves the original home, template task or pricing destination', async () => {
   const { useLoginModal } = await import('../app/composables/useLoginModal.ts')
-  for (const [entry, expected] of [['/', '/templates'], ['/templates/portrait?creation=gen_history', '/templates/portrait?creation=gen_history'], ['/pricing', '/pricing']]) {
+  for (const entry of ['/', '/?source=gallery#featured', '/templates/portrait?creation=gen_history', '/pricing']) {
     const router = createRouter({ history: createMemoryHistory(), routes: [
       ['/', 'home'], ['/templates', 'templates'], ['/templates/:slug', 'template'], ['/pricing', 'pricing'], ['/login', 'login'],
     ].map(([path, name]) => ({ path, name, component: {} })) })
@@ -386,7 +386,7 @@ test('login completion returns home visitors to templates and preserves a templa
     const modal = useLoginModal(); modal.open()
     assert.equal(modal.currentDestination.value, entry)
     await modal.syncSession(true, true)
-    assert.equal(router.currentRoute.value.fullPath, expected)
+    assert.equal(router.currentRoute.value.fullPath, entry)
   }
 })
 

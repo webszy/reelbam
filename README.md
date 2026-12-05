@@ -128,4 +128,4 @@ pnpm exec wrangler deploy --dry-run --config workers/video-worker/wrangler.jsonc
 
 ### 历史记录 · Nuxt 4.5.2 升级
 
-升级后已验证类型检查、lint、139 项单元测试、普通构建、启用 Clerk 模块的构建以及 Worker dry-run。开发服务器首页响应正常。当前上游 Nuxt CLI 的 `@bomb.sh/tab` 对 `cac` 的 peer 版本声明，以及 Nuxt DevTools 的 Vite hook 会出现兼容性警告；本次检查未发现影响启动或构建。真实 Clerk 登录和 Stripe 支付仍需使用自己的配置验证。
+升级后已验证类型检查、lint、139 项单元测试、普通构建、启用 Clerk 模块的构建以及 Worker dry-run。开发服务器首页响应正常。Nuxt DevTools 3.4.4 已修复 Vite hook 警告。项目直接声明与 `@clerk/nuxt` 匹配的 `@clerk/vue`，供 Vite 在开发时预编译。Nuxt CLI 的 `@bomb.sh/tab` 对 `cac` 的 peer 版本声明仍可能触发安装警告。真实 Clerk 登录和 Stripe 支付仍需使用自己的配置验证。

@@ -46,6 +46,7 @@
   },
   "dependencies": {
     "@clerk/nuxt": "2.6.21",
+    "@clerk/vue": "2.4.19",
     "@nuxt/ui": "4.10.0",
     "@reelbam/data": "workspace:*",
     "@reelbam/template-core": "workspace:*",

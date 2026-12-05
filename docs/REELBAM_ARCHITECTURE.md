@@ -67,7 +67,7 @@ Webhook 使用官方异步验签和 Web Crypto，按 Session、环境、实际 l
 | 当前任务与轮询 | URL `?creation=`、`useCreationTask` | 服务端作品 DTO 为准。同一账户和任务共享请求、计时器和订阅，最后一个订阅离开即释放。后台页暂停，网络恢复后复查。 |
 | 展示与播放 | `generator/single-image/*`、`useVideoPreview`、`creation/Entry` | Header、预览、上传、价格、状态、结果和说明沿用既有组件。首页与目录共享示例播放生命周期。私有作品页通过同源 URL 播放和下载。 |
 | 作品列表 | `pages/my-creations`、`useCreationHistory` | 从当前所有者的任务、模板快照列、输出登记及两种账本操作生成公开 DTO。D1 在游标分页前筛选。列表使用一个计时器按批刷新已加载的活动任务，退出、换号或进入详情时取消请求。卡片和详情复用 `Entry`，按需挂载一个播放器。 |
-| 登录回跳及分析 | `useLoginModal`、`video-draft`、`creation-analytics` | 校验站内目的地，按会话恢复草稿。分析仅发送允许字段，去除签名 URL、查询与身份信息。 |
+| 登录回跳及分析 | `useLoginModal`、`video-draft`、`creation-analytics` | 登录完成后按校验过的 `returnTo` 替换回调页，`returnTo=/` 回到首页。按会话恢复草稿。分析仅发送允许字段，去除签名 URL、查询与身份信息。 |
 
 ## 模型、素材与部署
 

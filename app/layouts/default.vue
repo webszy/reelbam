@@ -10,9 +10,7 @@ const logoBackground = computed(() => dark.value ? 'dark' : 'light')
   <div :class="templateStage || creations ? 'generator-shell' : 'site-shell'">
     <header class="site-header" :class="{ 'site-header--dark': dark }">
       <div class="container header-inner">
-        <NuxtLink class="brand" to="/" aria-label="ReelBam home">
-          <BrandLogo :background="logoBackground" :height="23" compact-on-mobile />
-        </NuxtLink>
+        <HeaderBrand :background="logoBackground" :height="23" />
         <nav class="nav" aria-label="Main"><NuxtLink to="/templates">Templates</NuxtLink><NuxtLink to="/pricing">Pricing</NuxtLink><AuthActions /></nav>
       </div>
     </header>
