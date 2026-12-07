@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { BILLING_PRODUCTS, listCreditPacks } from '../../../shared/billing-catalog.ts'
+import { listCreditPacks } from '../../../shared/billing-catalog.ts'
 import { getAvailableCredits } from '../src/credits/spendable.ts'
 import { entitlementTransactions, insertGrant, insertGrantTransaction, insertUser, openLedgerDatabase } from './ledger-harness.ts'
 
@@ -55,21 +55,16 @@ test('V1 migration and repeated catalog seeds preserve a spent legacy grant, its
   const rows = sqlite.prepare(`SELECT p.code, p.name, p.product_kind, r.amount, r.currency, r.active, r.provider_product_id, e.quantity, e.duration_days
     FROM billing_products p JOIN billing_prices r ON r.product_id = p.id
     LEFT JOIN product_entitlements e ON e.product_id = p.id WHERE p.id <> 'old-product'`).all()
-  assert.deepEqual(listCreditPacks().map(pack => [pack.name, pack.credits, pack.amount, pack.validityDays]), [
-    ['Starter', 50, 499, 365], ['Creator', 100, 899, 365], ['Studio', 300, 1999, 365],
-  ])
-  assert.deepEqual(Object.values(BILLING_PRODUCTS).filter(product => product.productType === 'single_generation').map(product => product.amount), [199, 299, 399, 499, 699, 999])
-  assert.equal(rows.length, 9)
-  for (const [key, product] of Object.entries(BILLING_PRODUCTS)) {
-    const code = product.productType === 'credit_pack' ? `credit_pack_${product.credits}` : key
+  // The Creem migration fixture describes the catalog that existed when these orders were created.
+  const legacyPrices = [['credit_pack_50', 'Starter', 499, 50], ['credit_pack_100', 'Creator', 899, 100],
+    ['credit_pack_300', 'Studio', 1999, 300], ...[199, 299, 399, 499, 699, 999].map(cents =>
+      [`generation_${cents}`, 'Single generation', cents, null])] as const
+  assert.equal(rows.length, legacyPrices.length)
+  for (const [code, name, amount, quantity] of legacyPrices) {
     const row = rows.find(item => item.code === code)
-    assert.ok(row, key)
-    assert.deepEqual({ ...row }, {
-      code, name: product.name, product_kind: product.productType, amount: product.amount, currency: product.currency,
-      active: 0, provider_product_id: null,
-      quantity: product.productType === 'credit_pack' ? product.credits : null,
-      duration_days: product.productType === 'credit_pack' ? product.validityDays : null,
-    })
+    assert.ok(row)
+    assert.deepEqual({ ...row }, { code, name, amount, currency: 'USD', active: 0, provider_product_id: null,
+      product_kind: quantity ? 'credit_pack' : 'single_generation', quantity, duration_days: quantity ? 365 : null })
   }
   const mappings = readSql('tests/legacy-billing/configure-products.sql.example')
   sqlite.prepare(mappings.replace("'credit_pack_100_usd', NULL", "'credit_pack_100_usd', ?")).run('test-creator-mapping')

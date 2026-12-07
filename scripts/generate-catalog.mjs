@@ -4,14 +4,15 @@ import { BILLING_PRODUCTS, catalogCodes, creditPackEntitlement } from '../shared
 const quote = value => `'${String(value).replaceAll("'", "''")}'`
 const statements = ['-- Generated from shared/billing-catalog.ts. Stripe Price mappings and environment activation are managed separately.']
 
+const mappings = []
 for (const [key, product] of Object.entries(BILLING_PRODUCTS)) {
-  if (!Number.isSafeInteger(product.amount) || product.amount <= 0 || !/^[A-Z]{3}$/.test(product.currency)) {
+  if (!product.enabled) continue
+  if (![product.regularAmount, product.saleAmount].every(amount => Number.isSafeInteger(amount) && amount > 0) || product.saleAmount > product.regularAmount || !/^[A-Z]{3}$/.test(product.currency)) {
     throw new Error(`Invalid price for ${key}`)
   }
-  const { productCode, priceCode } = catalogCodes(key)
+  const { productCode } = catalogCodes(key)
   const hasAlias = productCode !== key
   const selectProduct = hasAlias ? `code IN (${quote(productCode)}, ${quote(key)})` : `code = ${quote(key)}`
-  const storedPriceCode = quote(`stripe_${priceCode}`)
   const existingAlias = hasAlias ? `\nWHERE NOT EXISTS (SELECT 1 FROM billing_products WHERE code = ${quote(key)})` : ''
   statements.push(`
 INSERT INTO billing_products (id, code, name, product_kind, active, created_at, updated_at)
@@ -19,13 +20,19 @@ SELECT ${quote(`product_${productCode}`)}, ${quote(productCode)}, ${quote(produc
 ON CONFLICT(code) DO NOTHING;
 
 UPDATE billing_products SET name = ${quote(product.name)}, updated_at = unixepoch()
-WHERE ${selectProduct} AND name != ${quote(product.name)};
+WHERE ${selectProduct} AND name != ${quote(product.name)};`)
 
+  // Each immutable Stripe Price has its own row. Seeding either mode preserves all existing mappings.
+  for (const amount of new Set([product.saleAmount, product.regularAmount])) {
+    const { priceCode } = catalogCodes(key, amount)
+    const storedPriceCode = quote(`stripe_${priceCode}`)
+    mappings.push(`  (${quote(priceCode)}, NULL)`)
+    statements.push(`
 INSERT INTO billing_prices (id, product_id, code, billing_type, amount, currency, provider, active, created_at, updated_at)
-SELECT 'price_' || (${storedPriceCode}), id, ${storedPriceCode}, 'one_time', ${product.amount}, ${quote(product.currency)}, 'stripe', 0, unixepoch(), unixepoch()
+SELECT 'price_' || (${storedPriceCode}), id, ${storedPriceCode}, 'one_time', ${amount}, ${quote(product.currency)}, 'stripe', 0, unixepoch(), unixepoch()
 FROM billing_products WHERE ${selectProduct}
-ON CONFLICT(code) DO UPDATE SET amount = excluded.amount, currency = excluded.currency, updated_at = excluded.updated_at
-WHERE billing_prices.amount != excluded.amount OR billing_prices.currency != excluded.currency;`)
+ON CONFLICT(code) DO NOTHING;`)
+  }
 
   if (product.productType === 'credit_pack') {
     const item = creditPackEntitlement(product)
@@ -42,3 +49,16 @@ WHERE product_entitlements.quantity != excluded.quantity OR product_entitlements
 }
 
 writeFileSync(new URL('../database/catalog.sql', import.meta.url), statements.join('\n') + '\n')
+
+writeFileSync(new URL('../database/configure-products.sql.example', import.meta.url), `-- Generated from shared/billing-catalog.ts. Copy locally and fill in verified Stripe Test Price IDs.
+-- Codes end in the USD unit amount in cents. NULL leaves an existing mapping alone.
+WITH mapping(price_code, stripe_price_id) AS (VALUES
+${mappings.join(',\n')}
+)
+UPDATE billing_prices
+SET provider_price_id = trim(mapping.stripe_price_id), active = 1, updated_at = unixepoch()
+FROM mapping
+WHERE billing_prices.code = 'stripe_' || mapping.price_code
+  AND billing_prices.provider = 'stripe'
+  AND trim(mapping.stripe_price_id) LIKE 'price_%';
+`)

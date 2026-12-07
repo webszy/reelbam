@@ -9,10 +9,14 @@ UPDATE billing_products SET name = 'Starter', updated_at = unixepoch()
 WHERE code IN ('credit_pack_50', 'credits_starter') AND name != 'Starter';
 
 INSERT INTO billing_prices (id, product_id, code, billing_type, amount, currency, provider, active, created_at, updated_at)
-SELECT 'price_' || ('stripe_credit_pack_50_usd'), id, 'stripe_credit_pack_50_usd', 'one_time', 499, 'USD', 'stripe', 0, unixepoch(), unixepoch()
+SELECT 'price_' || ('stripe_credit_pack_50_usd_909'), id, 'stripe_credit_pack_50_usd_909', 'one_time', 909, 'USD', 'stripe', 0, unixepoch(), unixepoch()
 FROM billing_products WHERE code IN ('credit_pack_50', 'credits_starter')
-ON CONFLICT(code) DO UPDATE SET amount = excluded.amount, currency = excluded.currency, updated_at = excluded.updated_at
-WHERE billing_prices.amount != excluded.amount OR billing_prices.currency != excluded.currency;
+ON CONFLICT(code) DO NOTHING;
+
+INSERT INTO billing_prices (id, product_id, code, billing_type, amount, currency, provider, active, created_at, updated_at)
+SELECT 'price_' || ('stripe_credit_pack_50_usd_999'), id, 'stripe_credit_pack_50_usd_999', 'one_time', 999, 'USD', 'stripe', 0, unixepoch(), unixepoch()
+FROM billing_products WHERE code IN ('credit_pack_50', 'credits_starter')
+ON CONFLICT(code) DO NOTHING;
 
 INSERT INTO product_entitlements (id, product_id, entitlement_key, entitlement_type, quantity, grant_cadence, expiration_policy, duration_days, created_at, updated_at)
 SELECT 'entitlement_' || code, id, 'credits', 'consumable', 50, 'purchase', 'fixed_duration', 365, unixepoch(), unixepoch()
@@ -29,10 +33,14 @@ UPDATE billing_products SET name = 'Creator', updated_at = unixepoch()
 WHERE code IN ('credit_pack_100', 'credits_creator') AND name != 'Creator';
 
 INSERT INTO billing_prices (id, product_id, code, billing_type, amount, currency, provider, active, created_at, updated_at)
-SELECT 'price_' || ('stripe_credit_pack_100_usd'), id, 'stripe_credit_pack_100_usd', 'one_time', 899, 'USD', 'stripe', 0, unixepoch(), unixepoch()
+SELECT 'price_' || ('stripe_credit_pack_100_usd_1609'), id, 'stripe_credit_pack_100_usd_1609', 'one_time', 1609, 'USD', 'stripe', 0, unixepoch(), unixepoch()
 FROM billing_products WHERE code IN ('credit_pack_100', 'credits_creator')
-ON CONFLICT(code) DO UPDATE SET amount = excluded.amount, currency = excluded.currency, updated_at = excluded.updated_at
-WHERE billing_prices.amount != excluded.amount OR billing_prices.currency != excluded.currency;
+ON CONFLICT(code) DO NOTHING;
+
+INSERT INTO billing_prices (id, product_id, code, billing_type, amount, currency, provider, active, created_at, updated_at)
+SELECT 'price_' || ('stripe_credit_pack_100_usd_1899'), id, 'stripe_credit_pack_100_usd_1899', 'one_time', 1899, 'USD', 'stripe', 0, unixepoch(), unixepoch()
+FROM billing_products WHERE code IN ('credit_pack_100', 'credits_creator')
+ON CONFLICT(code) DO NOTHING;
 
 INSERT INTO product_entitlements (id, product_id, entitlement_key, entitlement_type, quantity, grant_cadence, expiration_policy, duration_days, created_at, updated_at)
 SELECT 'entitlement_' || code, id, 'credits', 'consumable', 100, 'purchase', 'fixed_duration', 365, unixepoch(), unixepoch()
@@ -49,10 +57,14 @@ UPDATE billing_products SET name = 'Studio', updated_at = unixepoch()
 WHERE code IN ('credit_pack_300', 'credits_studio') AND name != 'Studio';
 
 INSERT INTO billing_prices (id, product_id, code, billing_type, amount, currency, provider, active, created_at, updated_at)
-SELECT 'price_' || ('stripe_credit_pack_300_usd'), id, 'stripe_credit_pack_300_usd', 'one_time', 1999, 'USD', 'stripe', 0, unixepoch(), unixepoch()
+SELECT 'price_' || ('stripe_credit_pack_300_usd_3909'), id, 'stripe_credit_pack_300_usd_3909', 'one_time', 3909, 'USD', 'stripe', 0, unixepoch(), unixepoch()
 FROM billing_products WHERE code IN ('credit_pack_300', 'credits_studio')
-ON CONFLICT(code) DO UPDATE SET amount = excluded.amount, currency = excluded.currency, updated_at = excluded.updated_at
-WHERE billing_prices.amount != excluded.amount OR billing_prices.currency != excluded.currency;
+ON CONFLICT(code) DO NOTHING;
+
+INSERT INTO billing_prices (id, product_id, code, billing_type, amount, currency, provider, active, created_at, updated_at)
+SELECT 'price_' || ('stripe_credit_pack_300_usd_4999'), id, 'stripe_credit_pack_300_usd_4999', 'one_time', 4999, 'USD', 'stripe', 0, unixepoch(), unixepoch()
+FROM billing_products WHERE code IN ('credit_pack_300', 'credits_studio')
+ON CONFLICT(code) DO NOTHING;
 
 INSERT INTO product_entitlements (id, product_id, entitlement_key, entitlement_type, quantity, grant_cadence, expiration_policy, duration_days, created_at, updated_at)
 SELECT 'entitlement_' || code, id, 'credits', 'consumable', 300, 'purchase', 'fixed_duration', 365, unixepoch(), unixepoch()
@@ -61,79 +73,18 @@ ON CONFLICT(product_id, entitlement_key) DO UPDATE SET quantity = excluded.quant
 WHERE product_entitlements.quantity != excluded.quantity OR product_entitlements.duration_days != excluded.duration_days;
 
 INSERT INTO billing_products (id, code, name, product_kind, active, created_at, updated_at)
-SELECT 'product_generation_199', 'generation_199', 'Single generation', 'single_generation', 1, unixepoch(), unixepoch()
+SELECT 'product_generate_once', 'generate_once', 'Single generation', 'single_generation', 1, unixepoch(), unixepoch()
 ON CONFLICT(code) DO NOTHING;
 
 UPDATE billing_products SET name = 'Single generation', updated_at = unixepoch()
-WHERE code = 'generation_199' AND name != 'Single generation';
+WHERE code = 'generate_once' AND name != 'Single generation';
 
 INSERT INTO billing_prices (id, product_id, code, billing_type, amount, currency, provider, active, created_at, updated_at)
-SELECT 'price_' || ('stripe_generation_199'), id, 'stripe_generation_199', 'one_time', 199, 'USD', 'stripe', 0, unixepoch(), unixepoch()
-FROM billing_products WHERE code = 'generation_199'
-ON CONFLICT(code) DO UPDATE SET amount = excluded.amount, currency = excluded.currency, updated_at = excluded.updated_at
-WHERE billing_prices.amount != excluded.amount OR billing_prices.currency != excluded.currency;
-
-INSERT INTO billing_products (id, code, name, product_kind, active, created_at, updated_at)
-SELECT 'product_generation_299', 'generation_299', 'Single generation', 'single_generation', 1, unixepoch(), unixepoch()
+SELECT 'price_' || ('stripe_generate_once_209'), id, 'stripe_generate_once_209', 'one_time', 209, 'USD', 'stripe', 0, unixepoch(), unixepoch()
+FROM billing_products WHERE code = 'generate_once'
 ON CONFLICT(code) DO NOTHING;
 
-UPDATE billing_products SET name = 'Single generation', updated_at = unixepoch()
-WHERE code = 'generation_299' AND name != 'Single generation';
-
 INSERT INTO billing_prices (id, product_id, code, billing_type, amount, currency, provider, active, created_at, updated_at)
-SELECT 'price_' || ('stripe_generation_299'), id, 'stripe_generation_299', 'one_time', 299, 'USD', 'stripe', 0, unixepoch(), unixepoch()
-FROM billing_products WHERE code = 'generation_299'
-ON CONFLICT(code) DO UPDATE SET amount = excluded.amount, currency = excluded.currency, updated_at = excluded.updated_at
-WHERE billing_prices.amount != excluded.amount OR billing_prices.currency != excluded.currency;
-
-INSERT INTO billing_products (id, code, name, product_kind, active, created_at, updated_at)
-SELECT 'product_generation_399', 'generation_399', 'Single generation', 'single_generation', 1, unixepoch(), unixepoch()
+SELECT 'price_' || ('stripe_generate_once_299'), id, 'stripe_generate_once_299', 'one_time', 299, 'USD', 'stripe', 0, unixepoch(), unixepoch()
+FROM billing_products WHERE code = 'generate_once'
 ON CONFLICT(code) DO NOTHING;
-
-UPDATE billing_products SET name = 'Single generation', updated_at = unixepoch()
-WHERE code = 'generation_399' AND name != 'Single generation';
-
-INSERT INTO billing_prices (id, product_id, code, billing_type, amount, currency, provider, active, created_at, updated_at)
-SELECT 'price_' || ('stripe_generation_399'), id, 'stripe_generation_399', 'one_time', 399, 'USD', 'stripe', 0, unixepoch(), unixepoch()
-FROM billing_products WHERE code = 'generation_399'
-ON CONFLICT(code) DO UPDATE SET amount = excluded.amount, currency = excluded.currency, updated_at = excluded.updated_at
-WHERE billing_prices.amount != excluded.amount OR billing_prices.currency != excluded.currency;
-
-INSERT INTO billing_products (id, code, name, product_kind, active, created_at, updated_at)
-SELECT 'product_generation_499', 'generation_499', 'Single generation', 'single_generation', 1, unixepoch(), unixepoch()
-ON CONFLICT(code) DO NOTHING;
-
-UPDATE billing_products SET name = 'Single generation', updated_at = unixepoch()
-WHERE code = 'generation_499' AND name != 'Single generation';
-
-INSERT INTO billing_prices (id, product_id, code, billing_type, amount, currency, provider, active, created_at, updated_at)
-SELECT 'price_' || ('stripe_generation_499'), id, 'stripe_generation_499', 'one_time', 499, 'USD', 'stripe', 0, unixepoch(), unixepoch()
-FROM billing_products WHERE code = 'generation_499'
-ON CONFLICT(code) DO UPDATE SET amount = excluded.amount, currency = excluded.currency, updated_at = excluded.updated_at
-WHERE billing_prices.amount != excluded.amount OR billing_prices.currency != excluded.currency;
-
-INSERT INTO billing_products (id, code, name, product_kind, active, created_at, updated_at)
-SELECT 'product_generation_699', 'generation_699', 'Single generation', 'single_generation', 1, unixepoch(), unixepoch()
-ON CONFLICT(code) DO NOTHING;
-
-UPDATE billing_products SET name = 'Single generation', updated_at = unixepoch()
-WHERE code = 'generation_699' AND name != 'Single generation';
-
-INSERT INTO billing_prices (id, product_id, code, billing_type, amount, currency, provider, active, created_at, updated_at)
-SELECT 'price_' || ('stripe_generation_699'), id, 'stripe_generation_699', 'one_time', 699, 'USD', 'stripe', 0, unixepoch(), unixepoch()
-FROM billing_products WHERE code = 'generation_699'
-ON CONFLICT(code) DO UPDATE SET amount = excluded.amount, currency = excluded.currency, updated_at = excluded.updated_at
-WHERE billing_prices.amount != excluded.amount OR billing_prices.currency != excluded.currency;
-
-INSERT INTO billing_products (id, code, name, product_kind, active, created_at, updated_at)
-SELECT 'product_generation_999', 'generation_999', 'Single generation', 'single_generation', 1, unixepoch(), unixepoch()
-ON CONFLICT(code) DO NOTHING;
-
-UPDATE billing_products SET name = 'Single generation', updated_at = unixepoch()
-WHERE code = 'generation_999' AND name != 'Single generation';
-
-INSERT INTO billing_prices (id, product_id, code, billing_type, amount, currency, provider, active, created_at, updated_at)
-SELECT 'price_' || ('stripe_generation_999'), id, 'stripe_generation_999', 'one_time', 999, 'USD', 'stripe', 0, unixepoch(), unixepoch()
-FROM billing_products WHERE code = 'generation_999'
-ON CONFLICT(code) DO UPDATE SET amount = excluded.amount, currency = excluded.currency, updated_at = excluded.updated_at
-WHERE billing_prices.amount != excluded.amount OR billing_prices.currency != excluded.currency;

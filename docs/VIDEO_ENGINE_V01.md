@@ -23,10 +23,10 @@ Cinematic Portrait v1 在 `/templates/cinematic-portrait` 复用同一链路。�
 1. 在 `packages/video-core/src/fal-catalog.ts` 配置逻辑模型的能力和执行入口。一个逻辑模型可以有多个不同供应商的 `providerModelId`。模板通过一个确定的入口创建任务，当前仅有 `generate` 一个执行步骤。
 2. 在 `packages/video-core/src/mapper-catalog.ts` 注册或复用带版本号的 `ModelInputMapper` 和 `ModelOutputMapper`，将两个键写进模型的 `execution.inputMapper` 和 `execution.outputMapper`。模型注册会校验映射、模式、参数与价格。已有 fal 模型共用 Queue 适配器。新增供应商时实现 `ProviderAdapter` 并在总目录注册。为在途任务保留其快照引用的版本。[Step 4 接口和验收报告](reviews/STEP4_MODEL_MAPPERS_AND_INPUT_ASSETS.md)
 3. 为每个执行入口单独设置成本规则版本、币种、计费单位、整数单价、资料来源、生效日和核价日。`1 USD = 1,000,000 micro USD`。本版执行 `per_second`，要求正整数秒与整数金额。`per_request`、`per_unit`、`tiered` 已有类型，估算器会拒绝尚无实现的规则。新增计费方式时补充参数校验、估算和回归用例。
-4. 在 `shared/video-retail.ts` 配置独立的默认零售价。在模板 `pricing.retail.override` 中填写需要覆盖的部分，空对象表示继承。用同一组零售默认值和覆盖生成公开展示，并递增 `pricing.revision`。服务端按绑定路由的默认价重新解析。已接受任务使用 D1 内的报价和执行快照。
+4. 在 `shared/video-retail.ts` 配置独立的默认零售价。在模板 `pricing.retail.override` 中填写需要覆盖的部分，空对象表示继承。用同一组零售默认值和覆盖生成公开展示，并递增 `pricing.revision`。服务端从绑定路由解析 Credits 报价。可购买的模板单次金额取自选中的商品，两个在用模板均使用 `generate_once`。[商品目录](../shared/billing-catalog.ts)已接受任务使用 D1 内的报价和执行快照。
 5. 增加模板时同步公开目录和私有定义，在 `preview` 下核对质量、权限和成本。新增 fal 模型至少验证映射、5/10 秒成本、禁用状态、模板定价及一个离线队列结果。
 
-| 执行入口 | endpoint（均在 `fal-ai/kling-video/v2.5-turbo/` 下） | micro USD/秒 | 5 秒 / 10 秒 | 默认测试报价 | 初始状态 |
+| 执行入口 | endpoint（均在 `fal-ai/kling-video/v2.5-turbo/` 下） | micro USD/秒 | 5 秒 / 10 秒 | 路由默认值（模板可覆盖） | 初始状态 |
 | --- | --- | ---: | --- | --- | --- |
 | `fal-kling-25-turbo-standard-i2v` | `standard/image-to-video` | 42,000 | $0.21 / $0.42 | 13 Credits / USD 1.99 | 开放给通过全部门槛的测试任务 |
 | `fal-kling-25-turbo-pro-i2v` | `pro/image-to-video` | 70,000 | $0.35 / $0.70 | 20 Credits / USD 2.99 | 禁用 |

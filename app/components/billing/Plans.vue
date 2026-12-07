@@ -25,6 +25,7 @@ const packs = listCreditPacks().map((pack, index) => {
     ...pack,
     index: String(index + 1).padStart(2, '0'),
     price: formatProductPrice(pack),
+    regularPrice: formatProductPrice({ amount: pack.regularAmount, currency: pack.currency }),
     unitPrice: unitPrice(pack.amount, pack.credits, pack.currency),
     benefits: [
       'Credits added to your ReelBam account',
@@ -78,7 +79,9 @@ function describePack(pack: typeof packs[number]) {
         </p>
 
         <div :id="`${pack.priceCode}-price`" class="pack-pricing">
-          <p class="pack-price">
+          <p class="pack-price" :class="{ 'on-sale': pack.onSale }">
+            <span v-if="pack.onSale">Christmas Sale · {{ pack.discountPercent }}% OFF</span>
+            <del v-if="pack.onSale">{{ pack.regularPrice }}</del>
             <strong>{{ pack.price }}</strong>
             <span>One-time purchase</span>
           </p>
@@ -299,6 +302,8 @@ function describePack(pack: typeof packs[number]) {
 }
 .pack-price, .pack-per-credit { display: grid; gap: 3px; margin: 0; }
 .pack-price strong { color: var(--pricing-paper); font: 530 clamp(26px, 2.3vw, 33px)/1.05 var(--pricing-sans); letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
+.pack-price.on-sale strong { color: var(--brand-accent); }
+.pack-price del { color: var(--muted); font-size: 14px; }
 .pack-per-credit { justify-items: end; text-align: right; }
 .pack-per-credit strong { color: color-mix(in srgb, var(--accent) 70%, #fff); font: 550 14px/1.2 var(--pricing-sans); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .pack-price span, .pack-per-credit span { color: #aaa5a8; font-size: 12px; line-height: 1.4; }

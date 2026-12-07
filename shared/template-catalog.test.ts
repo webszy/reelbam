@@ -1,3 +1,4 @@
+import { BILLING_PRODUCTS, DEFAULT_GENERATION_KEY, christmasSaleEnabled, productPrice } from './billing-catalog.ts'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
@@ -26,7 +27,7 @@ test('Cinematic Portrait is an unlisted single-image preview with a reference st
   assert.equal(portrait.generator.generationMode, 'image-to-video')
   assert.equal(portrait.generator.durationSeconds, 5)
   assert.equal(portrait.generator.creditsCost, 13)
-  assert.equal(portrait.generator.singleGenerationPrice?.amountMinor, 199)
+  assert.equal(portrait.generator.singleGenerationPrice?.amountMinor, BILLING_PRODUCTS[DEFAULT_GENERATION_KEY].amount)
   assert.equal(portrait.generator.previewVideoUrl, null)
   assert.equal(portrait.generator.sampleInputImage, undefined)
   assert.ok(statSync(path.join(root, 'public', portrait.generator.previewPosterUrl)).isFile())
@@ -72,7 +73,7 @@ test('AI Christmas Snow Effect opens its own image generator with the catalog me
   assert.equal(generator.previewVideoUrl, template.previewVideoUrl)
   assert.equal(generator.previewPosterUrl, template.posterUrl)
   assert.equal(generator.creditsCost, template.pricing.creditCost)
-  assert.deepEqual(generator.singleGenerationPrice, { productKey: offer.productKey, amountMinor: offer.amount, currency: offer.currency })
+  assert.deepEqual(generator.singleGenerationPrice, { productKey: offer.productKey, amountMinor: offer.amount, regularAmountMinor: offer.regularAmount, discountPercent: offer.onSale ? offer.discountPercent : 0, currency: offer.currency })
   assert.deepEqual([generator.aspectRatio, generator.durationSeconds, generator.resolution], ['Source framing', 5, 'Native output'])
   assert.ok(generator.supportedMimeTypes.includes('image/jpeg'))
   assert.equal(Object.hasOwn(template, 'inputFields'), false)
@@ -133,4 +134,25 @@ test('app code does not contain the private prompt marker', () => {
   }
   const blob = files.map(file => readFileSync(file, 'utf8')).join('\n')
   assert.equal(blob.includes('internal-template-prompt'), false)
+})
+
+test('Christmas prices, rounded discounts and template credit costs come from the catalog', () => {
+  for (const [key, regular, sale, discount] of [
+    [DEFAULT_GENERATION_KEY, 299, 209, 30], ['credits_starter', 999, 909, 9],
+    ['credits_creator', 1899, 1609, 15], ['credits_studio', 4999, 3909, 22],
+  ] as const) {
+    const product = BILLING_PRODUCTS[key]
+    assert.deepEqual([product.regularAmount, product.saleAmount, product.amount, product.currency],
+      [regular, sale, christmasSaleEnabled ? sale : regular, 'USD'])
+    assert.equal(productPrice(regular, sale, true).discountPercent, discount)
+    assert.deepEqual(productPrice(regular, sale, false), { regularAmount: regular, saleAmount: sale, amount: regular, onSale: false, discountPercent: discount })
+  }
+  const singles = Object.values(BILLING_PRODUCTS).filter(p => p.enabled && p.productType === 'single_generation')
+  assert.equal(singles.length, 1)
+  for (const template of DEMO_TEMPLATES) {
+    const form = resolveTemplateView(template.slug)!.generator
+    assert.equal(form.singleGenerationPrice?.productKey, DEFAULT_GENERATION_KEY)
+    assert.equal(form.singleGenerationPrice?.amountMinor, singles[0]!.amount)
+    assert.equal(form.creditsCost, 13)
+  }
 })

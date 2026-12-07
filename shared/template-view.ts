@@ -59,7 +59,7 @@ export function resolveTemplateView(slug: string): TemplateView | undefined {
     resolution,
     creditsCost: creditCost,
     singleGenerationPrice: offer
-      ? { productKey: offer.productKey, amountMinor: offer.amount, currency: offer.currency }
+      ? { productKey: offer.productKey, amountMinor: offer.amount, regularAmountMinor: offer.regularAmount, discountPercent: offer.onSale ? offer.discountPercent : 0, currency: offer.currency }
       : null,
   }
 
@@ -95,7 +95,7 @@ export function resolveTemplateView(slug: string): TemplateView | undefined {
       faqs: [
         { question: 'What kind of photo works best?', answer: 'Choose a clear, evenly lit photo with one subject in focus.' },
         { question: 'Where does my photo go?', answer: 'Upload saves your photo in private storage. Starting a test sends it to fal.ai. Uploads expire after 24 hours. We keep photos longer while a task is running or under review. You can find your video in My Creations.' },
-        { question: 'How much will a video cost?', answer: `Authorized tests use ${creditCost} test Credits.${offer ? ` ${formatProductPrice(offer)} is the proposed single-video price.` : ''}` },
+        { question: 'How much will a video cost?', answer: `Authorized tests use ${creditCost} test Credits.${offer ? ` Generate once costs ${formatProductPrice(offer)} before tax${offer.onSale ? ' during the Christmas Sale' : ''}.` : ''}` },
       ],
     },
   }

@@ -1,17 +1,19 @@
-# Stripe 本地支付联调 · 2026-12-05
+# Stripe 本地支付联调
 
 适用于本机 ReelBam 双 Worker、Clerk 开发实例及 Stripe Test Mode。下列 Stripe CLI 登录、事件转发和 Checkout 支付步骤由维护者执行。Phase 9.2 的自动化证据见[开发进度](REELBAM_PROGRESS.md)。
 
 ## 测试商品和账户
 
-在同一个 Stripe 测试环境打开 Product catalog，分别创建以下 Product。为每个 Product 添加一个启用的 USD、固定金额、一次性 Price，并记录各自的 `price_…`。为每个 Product 设置与实际用途相符的受支持税码。Checkout 每单购买一份，Stripe 根据买家所在地展示币种、税额和可用支付方式。
+在同一个 Stripe Test Mode 账户为每个商品准备一次性 USD Price。正常价和促销价分别对应独立的 Price ID。按商品用途配置税码。Checkout 每单购买一份，Stripe 根据买家所在地展示币种、税额和可用支付方式。
 
-| 页面与商品 | 本地映射脚本的商品键 | USD | 权益 |
-| --- | --- | ---: | --- |
-| Christmas Snow Effect · Generate once | `generation_199` | 1.99 | 此模板的一次权益 |
-| Pricing · Starter | `credits_starter` | 4.99 | 50 Credits，365 天 |
-| Pricing · Creator | `credits_creator` | 8.99 | 100 Credits，365 天 |
-| Pricing · Studio | `credits_studio` | 19.99 | 300 Credits，365 天 |
+| 商品 | 圣诞价 USD | 促销映射键 | 正常价 USD | 正常映射键 |
+| --- | ---: | --- | ---: | --- |
+| Generate Once | 2.09 | `generate_once_209` | 2.99 | `generate_once_299` |
+| Starter · 50 Credits | 9.09 | `credit_pack_50_usd_909` | 9.99 | `credit_pack_50_usd_999` |
+| Creator · 100 Credits | 16.09 | `credit_pack_100_usd_1609` | 18.99 | `credit_pack_100_usd_1899` |
+| Studio · 300 Credits | 39.09 | `credit_pack_300_usd_3909` | 49.99 | `credit_pack_300_usd_4999` |
+
+`REELBAM_CHRISTMAS_SALE` 是 Web 构建时开关。`pnpm dev` 和 `pnpm build:local:auth` 默认启用，普通构建和 Preview 构建默认使用正常价。可在启动或构建命令前设置 `REELBAM_CHRISTMAS_SALE=true` 或 `false`。更改后重启开发服务或重新构建 Web Worker。历史订单沿用下单时冻结的价格和权益。正常售价为拟定的本地测试对比价，公开上线前需审核原价宣传。
 
 新建订单显式设置 `managed_payments[enabled]=true`。正式收款前，在对应的 Stripe 正式账户开通 Managed Payments，并配置正式商品和 Price。[Stripe 接入指南](https://docs.stripe.com/payments/managed-payments/update-checkout)既有订单重试沿用订单快照中的参数。
 
@@ -48,19 +50,19 @@ Web 的 `NUXT_PUBLIC_CLERK_PUBLISHABLE_KEY` 和 `NUXT_CLERK_SECRET_KEY` 均取�
 
 ## D1 和 Web 服务
 
-在项目根目录执行。两端共用 `.wrangler/state/video-local`。`video:local:init` 按 journal 增量迁移。种子可重复执行，新建的 Stripe 价格初始关闭。
+在项目根目录执行。双 Worker 共用 `.wrangler/state/video-local`。默认 Wrangler 本地 D1 使用另一处数据目录 `.wrangler/state/v3`，对该库应用目录可运行 `pnpm db:seed-local`。映射文件要应用到运行 Web 服务的同一份 D1。`video:local:init` 按 journal 增量迁移。种子可重复执行，新建的 Stripe 价格初始关闭。
 
 ```sh
 pnpm video:local:init
 pnpm db:preflight local
 pnpm exec wrangler d1 execute DB --local --config wrangler.video-local.jsonc --persist-to .wrangler/state/video-local --file database/catalog.sql
-cp -n database/configure-products.sql.example .wrangler/stripe-prices.local.sql
+cp -n database/configure-products.sql.example .wrangler/stripe-christmas-prices.local.sql
 ```
 
-编辑 `.wrangler/stripe-prices.local.sql`，在上表四个键对应行，将 `NULL` 换成带单引号的测试 **Price ID**。尚未准备的产品留空。脚本仅更新本环境 `billing_prices.provider='stripe'` 的 `provider_price_id` 和启用位。其他环境需独立 D1、Price 和密钥。
+编辑 `.wrangler/stripe-christmas-prices.local.sql`，在当前价格模式的四个映射键对应行，将 `NULL` 换成带单引号的测试 **Price ID**。尚未准备的产品留空。脚本仅更新本环境 `billing_prices.provider='stripe'` 的 `provider_price_id` 和启用位。其他环境需独立 D1、Price 和密钥。
 
 ```sh
-pnpm exec wrangler d1 execute DB --local --config wrangler.video-local.jsonc --persist-to .wrangler/state/video-local --file .wrangler/stripe-prices.local.sql
+pnpm exec wrangler d1 execute DB --local --config wrangler.video-local.jsonc --persist-to .wrangler/state/video-local --file .wrangler/stripe-christmas-prices.local.sql
 pnpm build:local:auth
 pnpm video:dev --port 3001
 ```
@@ -69,7 +71,7 @@ pnpm video:dev --port 3001
 
 ## 手动验收
 
-1. **单次购买。** 本机开发环境使用 loopback APP_URL、Stripe Test Mode 并关闭真实生成时，可单独测试付款。此时无需配置 fal 或启动视频 Worker。打开 `http://localhost:3001/templates/christmas-snow-effect`，选择图片，点击橙色 Generate once，登录 A。确认仍在原模板并看到预览，再主动点击购买。核对商品基价 USD 1.99 和 Stripe 展示的应付总额。在测试模式使用 `4242 4242 4242 4242`、未来有效期、任意有效格式 CVC 和邮编。新订单在付款后直接返回 `/templates/christmas-snow-effect?order=…`。等待回调发放权益。主动确认生成前，核对一条权益、零新增 Credits、零新增视频任务。未上传照片在当前浏览器中按账户、模板和订单保留 15 分钟，Checkout 的独立回跳标签页可以恢复该草稿。[Stripe 测试支付](https://docs.stripe.com/testing)
+1. **单次购买。** 本机开发环境使用 loopback APP_URL、Stripe Test Mode 并关闭真实生成时，可单独测试付款。此时无需配置 fal 或启动视频 Worker。打开 `http://localhost:3001/templates/christmas-snow-effect`，选择图片，点击橙色 Generate once，登录 A。确认仍在原模板并看到预览，再主动点击购买。核对当前开关对应的表中 Generate Once 税前价 和 Stripe 展示的应付总额。在测试模式使用 `4242 4242 4242 4242`、未来有效期、任意有效格式 CVC 和邮编。新订单在付款后直接返回 `/templates/christmas-snow-effect?order=…`。等待回调发放权益。主动确认生成前，核对一条权益、零新增 Credits、零新增视频任务。未上传照片在当前浏览器中按账户、模板和订单保留 15 分钟，Checkout 的独立回跳标签页可以恢复该草稿。[Stripe 测试支付](https://docs.stripe.com/testing)
 2. **Credits 到账。** A 打开 `http://localhost:3001/pricing`，点击 Starter 的 Buy credits，在新标签页完成测试付款。原定价页应保持打开。如果浏览器拦截新标签页，在原页点击 Continue to Stripe Checkout 即可继续同一笔订单。待 Webhook 确认，检查 Header 和 `/api/me` 均增加 50 Credits。后台应有一条对应订单的 grant 和一条 `grant` 流水。刷新结果页、重新登录再查看，余额与订单应保持一致。
 3. **取消和恢复。** 分别从模板和 Pricing 打开 Checkout，使用 Checkout 返回按钮。应回到原入口并看到取消提示。订单在 Session 有效期内为 `pending`，无权限发放。使用同一账户和同一标签页再次点击相同产品，核对此前的订单及 Session ID。Checkout 超期后可显式发起新的购买意图。
 4. **拒付和过期。** 在测试 Checkout 输入 `4000 0000 0000 0002`，检查支付表单显示拒绝，订单未到账。卡片拒绝后仍可换卡重试。当未支付的 Session 过期，`checkout.session.expired` 将订单置为 `expired`。该回跳页展示本地订单状态。[Stripe 测试卡](https://docs.stripe.com/testing#declined-payments)
@@ -127,7 +129,7 @@ rb_query "SELECT COUNT(*) AS video_tasks FROM video_generations"
 
 | 场景 | 操作与可观察结果 |
 | --- | --- |
-| A · Generate Once | A 在圣诞模板选图并登录。本地支付测试保持真实生成关闭。使用已有上传或 15 分钟本地图片草稿，完成 USD 1.99 的 Stripe 测试付款，等待已履约；返回模板、刷新、重开，确认找回同一权益。到生成验收窗口，上传或恢复原图，主动点 **Generate now**。两个标签同时确认应只有一个有效任务和一条初始 Outbox。余额前后相同。完成后检查同一任务、Output Asset、My Creations 播放及 Download。 |
+| A · Generate Once | A 在圣诞模板选图并登录。本地支付测试保持真实生成关闭。使用已有上传或 15 分钟本地图片草稿，按当前目录成交价完成 Stripe 测试付款，等待已履约；返回模板、刷新、重开，确认找回同一权益。到生成验收窗口，上传或恢复原图，主动点 **Generate now**。两个标签同时确认应只有一个有效任务和一条初始 Outbox。余额前后相同。完成后检查同一任务、Output Asset、My Creations 播放及 Download。 |
 | B · Credits | 从模板选择 Buy credits，买 Starter，断开并恢复 listener 时先显示确认中，再从服务端看到余额增加 50。返回原模板，选图或恢复上传。主动点击 Generate with credits。按当前 13 Credits 报价，初始余额为零的 A 应剩 37。核对一条 consume 操作和对应 grant 的流水、一次任务提交和原作品入口，无单次权益占用。再登录 B，比对 Credits、订单、任务、作品及私有媒体。 |
 | C · 支付恢复 | 分别取消、输入测试拒绝卡、延迟及重投原订单签名事件。在第二标签、已关闭原标签及登录 B 的情况下打开结果页和原模板。A 应找回同一订单或 Checkout，未履约期间不生成，重投不补发。B 读取 A 的订单、任务和媒体应为 404。已上传且有效的原图可按所有者恢复；浏览器临时照片超过有效期或失去本标签的句柄后重新选图。 |
 | D · 生成恢复 | 用本地 HTTP fixture 模拟最后一份余额、同键重试、两键争用一个权益、拒绝、未知受理、R2 中断和 D1 登记中断。关闭 Web 或 Worker 开关时核对无新 Submit。已知失败只释放原权益或按账本结算一次。未知受理保留 Attempt，转存使用原 Request ID。恢复后只有一个已登记输出，重放成功不重复扣款。检查重新登录后的历史与下载。 |

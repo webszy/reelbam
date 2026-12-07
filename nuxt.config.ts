@@ -9,6 +9,10 @@ const clerkModule: [string, ModuleOptions] = ['@clerk/nuxt', {
   signUpFallbackRedirectUrl: '/',
 }]
 const stripePaymentEnabled = process.env.NUXT_STRIPE_PAYMENT_ENABLED === 'true'
+// Local Nuxt dev and the local Clerk build preview the sale. Release builds default to regular prices.
+const sale = process.env.REELBAM_CHRISTMAS_SALE ?? String(process.env.NODE_ENV === 'development' || process.env.REELBAM_CLERK_BUILD === '1')
+if (sale !== 'true' && sale !== 'false') throw new Error('REELBAM_CHRISTMAS_SALE must be true or false')
+const priceSetting = { 'process.env.REELBAM_CHRISTMAS_SALE': JSON.stringify(sale) }
 export default defineNuxtConfig({
   compatibilityDate: '2026-07-24',
   devtools: { enabled: true },
@@ -18,7 +22,8 @@ export default defineNuxtConfig({
   modules: ['@nuxt/eslint', '@nuxt/ui', ...(clerkConfigured ? [clerkModule] : [])],
   build: { transpile: ['@clerk/nuxt'] },
   css: ['~/assets/css/main.css'],
-  nitro: { preset: 'cloudflare-module' },
+  vite: { define: priceSetting },
+  nitro: { preset: 'cloudflare-module', replace: priceSetting },
   hooks: {
     'nitro:config'(config) {
       if (!config.dev && config.preset === 'cloudflare-module') {

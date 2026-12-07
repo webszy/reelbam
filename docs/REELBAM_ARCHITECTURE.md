@@ -19,6 +19,8 @@ Outbox → Queue → Video Worker → 持久化提交意图 → 供应商 → �
 
 ### 支付与权益
 
+页面、服务端报价和 D1 目录种子共用 `shared/billing-catalog.ts`。构建时固定圣诞促销开关，每个现金金额对应一条独立的 Stripe Price 映射。新单按当前金额建单，重试和履约按原订单快照核对。
+
 Web Worker 以经过 Clerk 验证的内部用户创建订单。D1 唯一键 `(user_id, checkout_idempotency_key)` 识别同一购买意图。服务端从当前环境 D1 取得 Stripe Price 和权益，冻结金额、币种以及模板版本和参数。新订单在快照中记录 Managed Payments，由 Stripe 计算税费并选择支付方式。服务端按目录币种核对商品小计，另存含税实付金额。Stripe SDK 通过 fetch 创建 Hosted Checkout，并使用从订单 ID 派生的供应商幂等键。照片可留在当前账户的短期本机草稿内。
 
 Webhook 使用官方异步验签和 Web Crypto，按 Session、环境、实际 line item、金额、币种及付款状态核对。`billing_orders.status` 记录付款，`fulfilled_at` 记录履约完成。写入故障后，重投事件可继续发放。充值复用 grant 和 transaction 的订单唯一键，单次权益使用 `generation_entitlements.order_id` 主键。模板按服务端会话找回原订单和可用权益。用户确认后，任务的 `entitlement_order_id` 引用原权益；非失败任务上的部分唯一索引保护占用。选择 Credits 时按可花 grant 扣账。公共 Worker 沿冻结路由执行，成功登记输出时在同批次确认单次权益消费。明确失败通过既有终态结算释放原占用或返还 Credits。[本地验收](STRIPE_LOCAL_TEST.md)

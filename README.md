@@ -49,17 +49,14 @@ D1 用户通过受保护 API 中的 `ensureLocalUser` 按需同步；`/api/me` �
 
 ## ReelBam V1 商品与模板计费
 
-`shared/billing-catalog.ts` 定义商品键、价格和权益。金额使用最小货币单位整数。D1 按环境在 `billing_prices.provider_price_id` 保存 Stripe Price。每条 Stripe 价格编码在下表基础上加 `stripe_` 前缀。
+商品目录用整数 USD cents 定义正常价、圣诞促销价和权益。模板通过商品键选择单次售价，当前所有模板共用 `generate_once`。每笔订单冻结当时的金额、Stripe Price ID 和权益。Credits 套餐有效期均为 365 天。[商品目录](shared/billing-catalog.ts)
 
-| Pricing 商品 | 内部键 | 价格编码 | Credits | USD | 有效期 |
-| --- | --- | --- | ---: | ---: | ---: |
-| Starter | `credits_starter` | `credit_pack_50_usd` | 50 | 4.99 | 365 天 |
-| Creator | `credits_creator` | `credit_pack_100_usd` | 100 | 8.99 | 365 天 |
-| Studio | `credits_studio` | `credit_pack_300_usd` | 300 | 19.99 | 365 天 |
-
-三个套餐都是一次性充值。模板按自己的规则消耗通用 Credits。`single_generation` 的六个预设键为 `generation_199`、`generation_299`、`generation_399`、`generation_499`、`generation_699` 和 `generation_999`，对应 USD 1.99、2.99、3.99、4.99、6.99 和 9.99。多个模板可以选同一个键。
-
-圣诞模板使用 `generation_199`，单次权益 USD 1.99。创建订单时保存模板、版本、配置、金额和 Price。验签确认后发放一次权益。Credits 订单按购买时的数量及有效期写入原有账本。后台返回的订单状态区分已付款和已履约，用户可以刷新结果页或返回模板。
+| 商品 | 商品键 | 正常价 USD | 圣诞价 USD |
+| --- | --- | ---: | ---: |
+| Generate Once | `generate_once` | 2.99 | 2.09 |
+| Starter · 50 Credits | `credits_starter` | 9.99 | 9.09 |
+| Creator · 100 Credits | `credits_creator` | 18.99 | 16.09 |
+| Studio · 300 Credits | `credits_studio` | 49.99 | 39.09 |
 
 本地测试使用两端关闭视频推理的双 Worker、Clerk 开发账户及独立 Stripe Test Mode Price。配置、启动命令、验签转发、查询订单和重放步骤见 [Stripe 本地联调指南](docs/STRIPE_LOCAL_TEST.md)。
 

@@ -1,3 +1,4 @@
+import { DEFAULT_GENERATION_KEY, BILLING_PRODUCTS } from '../../shared/billing-catalog.ts'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
@@ -168,19 +169,19 @@ test('credit costs and single-use offers are independently resolved from each te
     return resolvePublicTemplateGeneration(command, { publicTemplates })
   }
   const initial = quote(template.pricing)
-  const revised = quote({ revision: 3, creditCost: 17, singleGeneration: { enabled: true, productKey: 'generation_399' } })
+  const revised = quote({ revision: 3, creditCost: 17, singleGeneration: { enabled: true, productKey: DEFAULT_GENERATION_KEY } })
   assert.deepEqual(parseCreditQuoteSnapshot(revised.creditQuote), {
     schemaVersion: 1, unit: 'credit', creditAmount: 17, pricingRuleRevision: 3, pricingRuleId: template.id,
   })
   assert.deepEqual(revised.singleGenerationQuote, {
-    productKey: 'generation_399', amount: 399, currency: 'USD',
+    productKey: DEFAULT_GENERATION_KEY, amount: BILLING_PRODUCTS[DEFAULT_GENERATION_KEY].amount, currency: 'USD',
     generation: { ...revised.templateSnapshot, successfulGenerations: 1 },
   })
   assert.equal(revised.singleGenerationQuote?.generation.normalizedInputs.imageAssetId, 'img_photo')
   assert.equal(revised.singleGenerationQuote?.generation.resolvedParameters.resolution, 'model-default')
   assert.ok(Object.isFrozen(revised.singleGenerationQuote?.generation))
   assert.equal(initial.creditQuote.creditAmount, 13)
-  assert.equal(initial.singleGenerationQuote?.amount, 199)
+  assert.equal(initial.singleGenerationQuote?.amount, BILLING_PRODUCTS[DEFAULT_GENERATION_KEY].amount)
   const creditsOnly = quote({ ...template.pricing, singleGeneration: { ...template.pricing.singleGeneration, enabled: false } })
   assert.deepEqual(creditsOnly.creditQuote, initial.creditQuote)
   assert.equal(creditsOnly.singleGenerationQuote, null)

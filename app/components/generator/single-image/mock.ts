@@ -1,3 +1,4 @@
+import { DEFAULT_GENERATION_KEY, SINGLE_GENERATION_PRODUCTS } from '~~/shared/billing-catalog'
 import type {
   GeneratedVideoResult,
   GenerationFailureDetail,
@@ -14,6 +15,8 @@ import type {
  * One Template, One Page: no template list or switcher state is defined here.
  * Contains zero real payment product IDs, live API keys, or user records.
  */
+
+const singleOffer = SINGLE_GENERATION_PRODUCTS[DEFAULT_GENERATION_KEY]
 
 export const MOCK_SAMPLE_SELECTED_IMAGE: SelectedInputImage = {
   id: 'sample_neon_rain_portrait',
@@ -63,7 +66,9 @@ export const MOCK_NEON_RAIN_WALK_TEMPLATE: SingleImageTemplateConfig = {
   creditsAvailable: true,
   singleGenerationPrice: {
     productKey: 'preview_single_gen_neon_rain_walk',
-    amountMinor: 199,
+    amountMinor: singleOffer.amount,
+    regularAmountMinor: singleOffer.regularAmount,
+    discountPercent: singleOffer.onSale ? singleOffer.discountPercent : 0,
     currency: 'USD',
     available: true,
   },

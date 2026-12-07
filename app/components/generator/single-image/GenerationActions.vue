@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatProductPrice } from '~~/shared/billing-catalog'
 import {
   formatSinglePrice,
   type GeneratorActionIntent,
@@ -161,7 +162,14 @@ function handleCreditsAction() {
         <span class="btn-top-line">
           <span class="btn-label">{{ onceText[0] }}</span>
         </span>
-        <span class="btn-helper">{{ onceText[1] }}</span>
+        <span v-if="onceState === 'purchase' && singleAvailable && singlePrice?.discountPercent && singlePrice.regularAmountMinor" class="btn-helper sale-quote">
+          <span>Christmas Sale · {{ singlePrice.discountPercent }}% OFF</span>
+          <span class="sale-amounts">
+            <del>{{ formatProductPrice({ amount: singlePrice.regularAmountMinor, currency: singlePrice.currency }) }}</del>
+            <strong>{{ formattedPrice }}</strong>
+          </span>
+        </span>
+        <span v-else class="btn-helper">{{ onceText[1] }}</span>
         <span v-if="openingOnce" aria-hidden="true" class="absolute inset-0 m-auto size-5 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />
       </button>
 
@@ -360,6 +368,9 @@ function handleCreditsAction() {
   opacity: 0;
 }
 
+.sale-quote, .sale-amounts { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; }
+.sale-quote del { color: var(--screen); opacity: .78; }
+.sale-amounts strong { color: var(--brand-accent); background: var(--screen); padding: 2px 6px; border-radius: 4px; }
 .paid-notice { display: flex; align-items: center; gap: 7px; color: var(--subtle); font-size: 13px; }
 .paid-icon { color: var(--ui-success); flex: none; }
 .action-btn--primary.paid-button:disabled { background: color-mix(in srgb, var(--brand-accent) 86%, var(--surface)); color: var(--screen); }

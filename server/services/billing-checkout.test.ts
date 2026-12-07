@@ -5,7 +5,7 @@ import { checkoutOrigin, isStripeCheckoutUrl, stripeProvider } from '../utils/zB
 
 test('checkout resolves internal product identifiers and rejects client-controlled commercial terms', () => {
   assert.deepEqual(parsePurchaseIntent({ priceCode: 'credit_pack_50_usd' }), { productKey: 'credits_starter' })
-  for (const extra of ['amount', 'credits', 'priceId', 'currency', 'imageAssetId', 'userId', 'success_url']) {
+  for (const extra of ['amount', 'discountPercent', 'saleAmount', 'regularAmount', 'credits', 'priceId', 'currency', 'imageAssetId', 'userId', 'success_url']) {
     assert.throws(() => parsePurchaseIntent({ productKey: 'credits_starter', [extra]: 'invalid' }))
   }
   for (const body of [{}, { productKey: 'unknown' }, null, { templateSlug: '../pricing' }]) assert.throws(() => parsePurchaseIntent(body))

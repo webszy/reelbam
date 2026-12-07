@@ -10,6 +10,7 @@ import { Miniflare, migrate, runtimeOptions } from '../workers/video-worker/test
 import { saveImage } from '../packages/data/src/video/images.ts'
 import { r2ObjectStore } from '../workers/video-worker/src/storage.ts'
 import { MOCK_FIXTURE_BYTES, MOCK_FIXTURE_SHA256 } from '../workers/video-worker/src/fixture.ts'
+import { CHECKOUT_CREDIT_PACK_CONTRACTS, catalogCodes } from '../shared/billing-catalog.ts'
 import { pngFixture } from './fixtures/input-image.ts'
 
 // Run against build:local:auth. Clerk's middleware verifies these fixture session
@@ -32,7 +33,8 @@ test('Clerk session middleware, profile upsert, ledger, orders and historical cr
   })
   let email = 'before@example.test'
   const blocked = []
-  const managedAmounts = { amount_subtotal: 499, managed_payments: { enabled: true }, total_details: { amount_tax: 0, amount_shipping: 0, amount_discount: 0 } }
+  const starterAmount = CHECKOUT_CREDIT_PACK_CONTRACTS.credits_starter.amount
+  const managedAmounts = { amount_subtotal: starterAmount, managed_payments: { enabled: true }, total_details: { amount_tax: 0, amount_shipping: 0, amount_discount: 0 } }
   let stripeOrder
   web.outboundService = async request => {
     const url = new URL(request.url)
@@ -43,11 +45,11 @@ test('Clerk session middleware, profile upsert, ledger, orders and historical cr
         email_addresses: [{ id: 'email_fixture', email_address: email, linked_to: [], verification: { status: 'verified' } }] })
     }
     if (url.hostname === 'api.stripe.com') {
-      if (url.pathname === '/v1/prices/price_fixture') return Response.json({ id: 'price_fixture', active: true, livemode: false, currency: 'usd', unit_amount: 499, type: 'one_time', product: 'prod_fixture' })
+      if (url.pathname === '/v1/prices/price_fixture') return Response.json({ id: 'price_fixture', active: true, livemode: false, currency: 'usd', unit_amount: starterAmount, type: 'one_time', product: 'prod_fixture' })
       if (url.pathname === '/v1/checkout/sessions' && request.method === 'POST') {
         stripeOrder = new URLSearchParams(await request.text()).get('client_reference_id')
         return Response.json({ id: `cs_test_${stripeOrder}`, url: `https://checkout.stripe.com/c/pay/${stripeOrder}`, mode: 'payment', status: 'open',
-          ...managedAmounts, amount_total: 499, currency: 'usd', livemode: false, client_reference_id: stripeOrder, expires_at: Math.floor(Date.now() / 1000) + 86400 })
+          ...managedAmounts, amount_total: starterAmount, currency: 'usd', livemode: false, client_reference_id: stripeOrder, expires_at: Math.floor(Date.now() / 1000) + 86400 })
       }
       if (url.pathname === `/v1/checkout/sessions/cs_test_${stripeOrder}/line_items`) return Response.json({ has_more: false, data: [{ quantity: 1, price: { id: 'price_fixture', product: 'prod_fixture' } }] })
     }
@@ -135,7 +137,7 @@ test('Clerk session middleware, profile upsert, ledger, orders and historical cr
   assert.equal(await binding.prepare('SELECT COUNT(*) n FROM entitlement_transactions').first('n'), 1)
   const seed = await readFile(new URL('../database/catalog.sql', import.meta.url), 'utf8')
   for (const statement of seed.split(';').filter(s => s.trim())) await binding.prepare(statement).run()
-  await binding.prepare("UPDATE billing_prices SET provider_price_id='price_fixture', active=1 WHERE code='stripe_credit_pack_50_usd'").run()
+  await binding.prepare("UPDATE billing_prices SET provider_price_id='price_fixture', active=1 WHERE code=?").bind(`stripe_${catalogCodes('credits_starter').priceCode}`).run()
   const available = await json('/api/billing/credit-packs', null)
   assert.ok(available.purchasable.includes('credits_starter'))
   const access = await json('/api/video/access?template=christmas-snow-effect', a)
@@ -147,10 +149,11 @@ test('Clerk session middleware, profile upsert, ledger, orders and historical cr
   const result = await checkout.json()
   assert.equal(checkout.status, 200, result.code)
   assert.equal(result.data.orderId, stripeOrder)
+  assert.equal(await binding.prepare('SELECT amount FROM billing_orders WHERE id=?').bind(stripeOrder).first('amount'), starterAmount)
   const when = Math.floor(Date.now() / 1000)
   const raw = JSON.stringify({ id: 'evt_fixture_http', object: 'event', created: when, type: 'checkout.session.completed', livemode: false,
     data: { object: { id: `cs_test_${stripeOrder}`, mode: 'payment', status: 'complete', payment_status: 'paid', client_reference_id: stripeOrder, livemode: false,
-      ...managedAmounts, amount_total: 499, currency: 'usd', payment_intent: 'pi_fixture_http', metadata: { order_id: stripeOrder, user_id: userId, product_key: 'credits_starter', product_type: 'credit_pack' } } } })
+      ...managedAmounts, amount_total: starterAmount, currency: 'usd', payment_intent: 'pi_fixture_http', metadata: { order_id: stripeOrder, user_id: userId, product_key: 'credits_starter', product_type: 'credit_pack' } } } })
   const signed = `t=${when},v1=${createHmac('sha256', 'whsec_fixture_only').update(`${when}.${raw}`).digest('hex')}`
   for (const signature of ['', 'invalid', signed, signed]) {
     const response = await runtime.dispatchFetch(origin + '/api/webhooks/stripe', { method: 'POST', headers: { 'stripe-signature': signature, 'content-type': 'application/json' }, body: raw })

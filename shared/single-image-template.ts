@@ -13,11 +13,13 @@ export interface SampleInputAsset {
 export interface SingleGenerationPriceConfig {
   /** Logical product/price identifier validated on the server during checkout */
   readonly productKey: string
-  /** Price in minor currency units (e.g. 199 = $1.99 USD) */
+  /** Active pre-tax unit amount in cents. */
   readonly amountMinor: number
+  readonly regularAmountMinor?: number
+  readonly discountPercent?: number
   /** ISO 4217 currency code (e.g. 'USD') */
   readonly currency: string
-  /** Optional explicit formatted label, e.g. '$1.99 USD' */
+  /** Optional explicit formatted label. */
   readonly formatted?: string
   readonly available?: boolean
 }

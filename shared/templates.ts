@@ -1,5 +1,5 @@
 /** Public template catalog. Safe for the client, the list, and detail pages. No generation prompts. */
-import { SINGLE_GENERATION_PRODUCTS, type SingleGenerationKey } from './billing-catalog.ts'
+import { DEFAULT_GENERATION_KEY, SINGLE_GENERATION_PRODUCTS, type SingleGenerationKey } from './billing-catalog.ts'
 import { STANDARD_TEST_RETAIL } from './video-retail.ts'
 import type { TemplateHowItWorksStep } from './single-image-template'
 import type { RetailPrice } from '@reelbam/video-contracts'
@@ -22,8 +22,7 @@ export interface TemplatePricing {
 export function singleGenerationOffer(pricing: TemplatePricing) {
   const { productKey, enabled } = pricing.singleGeneration
   const product = SINGLE_GENERATION_PRODUCTS[productKey]
-  return enabled && product?.enabled ? { productKey, ...product, ...(pricing.retail
-    ? { amount: pricing.retail.resolved.singlePriceCents, currency: pricing.retail.resolved.currency } : {}) } : null
+  return enabled && product?.enabled ? { productKey, ...product } as const : null
 }
 
 export interface PublicTemplate {
@@ -74,6 +73,9 @@ function demoPoster(asset: string) {
   }
 }
 
+const singlePriceCents = SINGLE_GENERATION_PRODUCTS[DEFAULT_GENERATION_KEY].amount
+const templateRetail = { override: {}, resolved: { ...STANDARD_TEST_RETAIL, singlePriceCents } }
+
 export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
   {
     id: 'christmas-snow-effect',
@@ -94,7 +96,7 @@ export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
     previewVideoUrl: null,
     generationOptions: { duration: 5, aspectRatio: 'Source framing', resolution: 'Native output' },
     pricing: { revision: 1, creditCost: STANDARD_TEST_RETAIL.creditCost,
-      retail: { override: {}, resolved: STANDARD_TEST_RETAIL }, singleGeneration: { enabled: true, productKey: 'generation_199' } },
+      retail: templateRetail, singleGeneration: { enabled: true, productKey: DEFAULT_GENERATION_KEY } },
     seoTitle: 'AI Christmas Snow Effect Video Generator | ReelBam',
     seoDescription: "Turn your photos into magical Christmas videos with AI. Add falling snow, warm holiday lights, and cinematic motion with ReelBam's Christmas Snow Effect.",
     featured: true,
@@ -111,7 +113,7 @@ export const DEMO_TEMPLATES: readonly PublicTemplate[] = [
     previewVideoUrl: null,
     generationOptions: { duration: 5, aspectRatio: 'Source framing', resolution: 'Native output' },
     pricing: { revision: 1, creditCost: STANDARD_TEST_RETAIL.creditCost,
-      retail: { override: {}, resolved: STANDARD_TEST_RETAIL }, singleGeneration: { enabled: true, productKey: 'generation_199' } },
+      retail: templateRetail, singleGeneration: { enabled: true, productKey: DEFAULT_GENERATION_KEY } },
     seoTitle: 'Cinematic Portrait Photo Animation | ReelBam',
     seoDescription: 'Animate one portrait with natural facial movement and a slow camera push-in. Available to authorized ReelBam testers.',
     featured: false,

@@ -1,15 +1,14 @@
--- Replace NULL with the quoted Stripe one-time Price ID for this environment only.
--- Each populated row enables its price. Blank rows leave existing mappings alone.
-WITH mapping(product_key, price_code, stripe_price_id) AS (VALUES
-  ('credits_starter', 'credit_pack_50_usd', NULL),
-  ('credits_creator', 'credit_pack_100_usd', NULL),
-  ('credits_studio', 'credit_pack_300_usd', NULL),
-  ('generation_199', 'generation_199', NULL),
-  ('generation_299', 'generation_299', NULL),
-  ('generation_399', 'generation_399', NULL),
-  ('generation_499', 'generation_499', NULL),
-  ('generation_699', 'generation_699', NULL),
-  ('generation_999', 'generation_999', NULL)
+-- Generated from shared/billing-catalog.ts. Copy locally and fill in verified Stripe Test Price IDs.
+-- Codes end in the USD unit amount in cents. NULL leaves an existing mapping alone.
+WITH mapping(price_code, stripe_price_id) AS (VALUES
+  ('credit_pack_50_usd_909', NULL),
+  ('credit_pack_50_usd_999', NULL),
+  ('credit_pack_100_usd_1609', NULL),
+  ('credit_pack_100_usd_1899', NULL),
+  ('credit_pack_300_usd_3909', NULL),
+  ('credit_pack_300_usd_4999', NULL),
+  ('generate_once_209', NULL),
+  ('generate_once_299', NULL)
 )
 UPDATE billing_prices
 SET provider_price_id = trim(mapping.stripe_price_id), active = 1, updated_at = unixepoch()

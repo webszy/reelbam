@@ -6,6 +6,8 @@ Clerk 中间件验证 session token，服务端按 `users.clerk_user_id` 唯一�
 
 ## 用户、款项与目录
 
+新 Checkout 仅接受购买意图。前端发送商品键或模板 slug，服务端从共享目录选择当前税前 USD 金额，并核对本环境 D1 映射和 Stripe Price。幂等重试和 Webhook 使用订单已冻结的金额及 Price ID。[本地价格开关与映射](STRIPE_LOCAL_TEST.md)
+
 | 方法与路径 | 访问及合同 |
 | --- | --- |
 | `GET /api/me` | 登录，按需同步本地用户。返回 `{success,data}`，含本地 ID、公开账户资料及有效 Credits。 |

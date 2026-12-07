@@ -15,6 +15,7 @@ import { pngFixture } from '../../../tests/fixtures/input-image.ts'
 import { getCreation, ownedOutput } from '../../../packages/data/src/video/creations.ts'
 import { Miniflare, runtimeOptions, migrate, seed } from './local-runtime.mjs'
 import { webVideoApi } from './web-video-api.mjs'
+import { DEFAULT_GENERATION_KEY, SINGLE_GENERATION_PRODUCTS } from '../../../shared/billing-catalog.ts'
 import { getPrivateTemplateConfig } from '../../../server/templates/private.ts'
 
 async function waitUntil(check, message, passes = 100) {
@@ -205,7 +206,7 @@ async function exerciseFalTemplate(slug, inline = false) {
       single_price_cents, retail_currency, json_extract(route_snapshot,'$.providerModelId') model,
       json_extract(route_snapshot,'$.execution.costRule.version') pricing_version, image_asset_id from video_generations where id=?`).bind(id).first()
     assert.deepEqual(booking, { template_id: template.templateId, template_version: template.templateVersion, model: template.providerModelId,
-      estimated_cost_micros: 210000, quoted_credits: 13, single_price_cents: 199, retail_currency: 'USD',
+      estimated_cost_micros: 210000, quoted_credits: 13, single_price_cents: SINGLE_GENERATION_PRODUCTS[DEFAULT_GENERATION_KEY].amount, retail_currency: 'USD',
       pricing_version: '2026-12-02.v1', image_asset_id: assetId })
     assert.equal((await api(`/api/video/assets/${assetId}`, { method: 'DELETE' })).status, 409)
     await binding.prepare('update video_assets set expires_at=unixepoch()-1 where id=?').bind(assetId).run()

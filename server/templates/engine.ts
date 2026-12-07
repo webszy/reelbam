@@ -99,8 +99,10 @@ export function generationQuoteTag(template: PublicTemplate, credits: number) {
 }
 
 export function templateRetail(template: PublicTemplate, defaults: RetailPrice) {
-  return resolveRetail(defaults, template.pricing.retail?.override ?? {
-    creditCost: template.pricing.creditCost, singlePriceCents: singleGenerationOffer(template.pricing)?.amount ?? defaults.singlePriceCents,
+  const offer = singleGenerationOffer(template.pricing)
+  return resolveRetail(defaults, {
+    ...(template.pricing.retail?.override ?? { creditCost: template.pricing.creditCost }),
+    ...(offer ? { singlePriceCents: offer.amount, currency: offer.currency } : {}),
   })
 }
 

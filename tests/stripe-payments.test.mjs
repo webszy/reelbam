@@ -1,3 +1,4 @@
+import { BILLING_PRODUCTS, DEFAULT_GENERATION_KEY, catalogCodes, christmasSaleEnabled } from '../shared/billing-catalog.ts'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -20,30 +21,43 @@ const env = { STRIPE_MODE: 'test', APP_ENVIRONMENT: 'development', STRIPE_SECRET
 const pack = { productKey: 'credits_starter' }, once = { templateSlug: 'christmas-snow-effect' }
 const sqlFile = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 
+const mappedPrices = {
+  price_single: [DEFAULT_GENERATION_KEY, 209, 299], price_pack: ['credits_starter', 909, 999],
+  price_creator: ['credits_creator', 1609, 1899], price_studio: ['credits_studio', 3909, 4999],
+}
+const priceAmount = id => mappedPrices[id][christmasSaleEnabled ? 1 : 2]
+const starterAmount = priceAmount('price_pack')
+const onceAmount = priceAmount('price_single')
+
 async function fixture(t) {
   const { database, sqlite, close } = openLedgerDatabase(':memory:')
   t.after(close)
   await insertUser(database, 'buyer', new Date())
   sqlite.exec(sqlFile('database/catalog.sql'))
-  sqlite.exec(sqlFile('database/configure-products.sql.example').replace("'credit_pack_50_usd', NULL", "'credit_pack_50_usd', 'price_pack'").replace("'generation_199', NULL", "'generation_199', 'price_single'"))
+  let mapping = sqlFile('database/configure-products.sql.example')
+  for (const [id, [key]] of Object.entries(mappedPrices)) {
+    const { priceCode } = catalogCodes(key)
+    mapping = mapping.replace(`'${priceCode}', NULL`, `'${priceCode}', '${id}'`)
+  }
+  sqlite.exec(mapping)
   const sessions = new Map(), requests = []
-  const generationEnv = { ENABLE_REAL_VIDEO_GENERATION: 'true', GENERATION_TEST_ONLY: 'true', GENERATION_TEST_USER_IDS: 'buyer',
+  const generationEnv = { APP_ENVIRONMENT: 'development', ENABLE_REAL_VIDEO_GENERATION: 'true', GENERATION_TEST_ONLY: 'true', GENERATION_TEST_USER_IDS: 'buyer',
     GENERATION_MAX_CONCURRENT_TASKS: '4', GENERATION_MAX_TASK_COST_MICROS: '210000', GENERATION_DAILY_BUDGET_MICROS: '840000',
     VIDEO_BUCKET: {}, VIDEO_QUEUE: {}, VIDEO_ENGINE: { fetch: async () => new Response(null, { status: 204 }) } }
   const refunds = []
-  const faults = { loseResponse: false, wrongLine: false, reject: false }
+  const faults = { loseResponse: false, wrongLine: false, wrongPrice: false, reject: false }
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     const { hostname, pathname } = new URL(url)
     assert.equal(hostname, 'api.stripe.com')
     if (pathname === '/v1/refunds') return Response.json({ object: 'list', has_more: false, data: refunds })
     if (pathname === '/v1/charges/ch_once') {
-      const order = [...sessions.values()][0].client_reference_id
-      return Response.json({ id: 'ch_once', livemode: false, amount: 199, currency: 'usd', payment_intent: `pi_${order}` })
+      const [session] = sessions.values()
+      return Response.json({ id: 'ch_once', livemode: false, amount: session.amount_total, currency: 'usd', payment_intent: session.payment_intent })
     }
     if (pathname === '/v1/checkout/sessions' && init.method === 'GET') return Response.json({ data: [...sessions.values()] })
     if (pathname.startsWith('/v1/prices/')) {
       const id = pathname.split('/').at(-1)
-      return Response.json({ id, active: true, type: 'one_time', livemode: false, currency: 'usd', unit_amount: id === 'price_pack' ? 499 : 199, product: `prod_${id}` })
+      return Response.json({ id, active: true, type: 'one_time', livemode: false, currency: 'usd', unit_amount: priceAmount(id) + (faults.wrongPrice ? 1 : 0), product: `prod_${id}` })
     }
     if (pathname.endsWith('/line_items')) {
       const id = [...sessions.values()].find(s => s.id === pathname.split('/').at(-2)).price
@@ -65,8 +79,8 @@ async function fixture(t) {
     if (!sessions.has(key)) sessions.set(key, { id: `cs_test_${order}`, client_reference_id: order, price, url: `https://checkout.stripe.com/g/pay/cs_test_${order}`,
       mode: 'payment', status: 'open', payment_status: 'unpaid', livemode: false, payment_intent: `pi_${order}`,
       metadata: { order_id: order, user_id: 'buyer', product_type: params.get('metadata[product_type]'), product_key: params.get('metadata[product_key]') },
-      managed_payments: { enabled: managed }, amount_subtotal: price === 'price_pack' ? 499 : 199,
-      total_details: { amount_discount: 0, amount_shipping: 0, amount_tax: 0 }, amount_total: price === 'price_pack' ? 499 : 199, currency: 'usd', expires_at: Math.floor(Date.now() / 1000) + 86400 })
+      managed_payments: { enabled: managed }, amount_subtotal: priceAmount(price),
+      total_details: { amount_discount: 0, amount_shipping: 0, amount_tax: 0 }, amount_total: priceAmount(price), currency: 'usd', expires_at: Math.floor(Date.now() / 1000) + 86400 })
     if (faults.loseResponse) { faults.loseResponse = false; throw new Error('fixture lost response') }
     return Response.json(sessions.get(key))
   })
@@ -122,18 +136,18 @@ for (const legacyMode of [undefined, false]) {
     await f.buy()
     assert.equal(f.requests[1].params.get('managed_payments[enabled]'), legacyMode === undefined ? null : 'false')
     assert.equal(f.requests[1].key, f.requests[0].key)
-    assert.equal(await f.deliver(f.event({ amount: 539 })), false)
+    assert.equal(await f.deliver(f.event({ amount: starterAmount + 40 })), false)
     assert.equal(await f.deliver(f.event({ subtotal: null, details: null, managed: undefined })), true)
   })
 }
 
-for (const total of [499, 539]) {
+for (const total of [starterAmount, starterAmount + 40]) {
   test(`managed checkout fulfills once with inclusive or exclusive tax (total ${total})`, async t => {
     const f = await fixture(t)
     await f.buy()
     const details = { amount_tax: 40, amount_discount: 0, amount_shipping: 0 }
     const paid = f.event({ amount: total, details, type: 'checkout.session.async_payment_succeeded' })
-    for (const mismatch of [{ subtotal: 459 }, { amount: 540 }, { managed: false }, { details: { ...details, amount_discount: 1 } },
+    for (const mismatch of [{ subtotal: starterAmount - 40 }, { amount: starterAmount + 41 }, { managed: false }, { details: { ...details, amount_discount: 1 } },
       { details: { ...details, amount_shipping: 1 } }]) {
       assert.equal(await f.deliver({ ...paid, ...mismatch, id: crypto.randomUUID() }), false)
     }
@@ -147,7 +161,7 @@ for (const total of [499, 539]) {
     assert.equal(await f.deliver({ ...failed, id: crypto.randomUUID() }), true)
     assert.equal(f.order().status, 'paid')
     assert.equal(f.order().provider_paid_amount, total)
-    assert.equal(f.order().amount, 499)
+    assert.equal(f.order().amount, starterAmount)
     assert.equal(await getAvailableCredits(f.database, 'buyer', new Date()), 50)
   })
 }
@@ -164,6 +178,14 @@ test('lost Stripe response uses the same provider key and frozen Price after map
   assert.equal(f.sessions.size, 1)
   await assert.rejects(f.buy(pack, 'another'), /SERVICE_UNAVAILABLE/)
   await assert.rejects(f.buy({ templateSlug: 'cinematic-portrait' }, 'preview'), /INVALID_PURCHASE/)
+})
+
+test('a Stripe Price for a different amount cannot create an order or Session', async t => {
+  const f = await fixture(t)
+  f.faults.wrongPrice = true
+  await assert.rejects(f.buy(), /SERVICE_UNAVAILABLE/)
+  assert.equal(f.count('billing_orders'), 0)
+  assert.equal(f.sessions.size, 0)
 })
 
 test('unpaid confirmations and mismatched order, environment, session, amount, currency and product cannot fulfill', async t => {
@@ -241,11 +263,38 @@ test('an interrupted legacy Generate Once order retries with its original pricin
   const f = await fixture(t)
   f.faults.loseResponse = true
   await assert.rejects(f.buy(once), /CHECKOUT_CREATION_UNKNOWN/)
-  f.sqlite.exec("UPDATE billing_orders SET product_snapshot=json_remove(product_snapshot, '$.returnToTemplate')")
+  // Restore the local and provider records for a pre-sale $1.99 Checkout with a lost response.
+  const [session] = f.sessions.values()
+  Object.assign(session, { price: 'price_legacy199', amount_subtotal: 199, amount_total: 199 })
+  session.metadata.product_key = 'generation_199'
+  f.sqlite.exec(`
+    INSERT INTO billing_products(id,code,name,product_kind,active,created_at,updated_at)
+    VALUES('old-single','generation_199','Single generation','single_generation',1,1,1);
+    INSERT INTO billing_prices(id,product_id,code,billing_type,amount,currency,provider,provider_price_id,active,created_at,updated_at)
+    VALUES('old-price','old-single','stripe_generation_199','one_time',199,'USD','stripe','price_legacy199',1,1,1);
+    UPDATE billing_orders SET amount=199, product_id='old-single', price_id='old-price', price_code_snapshot='stripe_generation_199',
+      product_snapshot=json_set(json_remove(product_snapshot,'$.returnToTemplate'),'$.productKey','generation_199',
+        '$.providerPriceId','price_legacy199','$.providerProductId','prod_price_legacy199')
+  `)
+  const original = f.order().product_snapshot
+  f.sqlite.exec(sqlFile('database/catalog.sql'))
   const { orderId } = await f.buy(once)
   assert.equal(f.requests[1].key, f.requests[0].key)
   assert.equal(f.requests[1].params.get('success_url'), `${origin}/pricing?order=${orderId}`)
   assert.equal(f.requests[1].params.get('cancel_url'), f.requests[0].params.get('cancel_url'))
+  assert.equal(f.requests[1].params.get('line_items[0][price]'), 'price_legacy199')
+  const paid = f.event()
+  assert.equal(await f.deliver(paid), true)
+  assert.equal(await f.deliver(paid), true)
+  assert.equal(f.order().provider_paid_amount, 199)
+  assert.equal(f.count('generation_entitlements'), 1)
+  f.refunds.push({ id: 're_old', amount: 199, status: 'succeeded' })
+  const refund = refundEvent({ id: 'evt_old_refund', type: 'charge.refunded', livemode: false, created: 100, data: { object: { id: 'ch_once' } } })
+  assert.equal(await f.deliver(refund), true)
+  assert.equal(await f.deliver(f.event()), true)
+  assert.equal(f.order().status, 'refunded')
+  assert.equal(f.order().amount, 199)
+  assert.equal(f.order().product_snapshot, original)
 })
 
 test('0008 preserves historical order, refund, price mapping and webhook records with foreign keys enabled', () => {
@@ -419,7 +468,7 @@ for (const timing of ['before paid webhook', 'before use', 'after use']) {
     assert.equal(await f.deliver({ ...event, id: 'evt_partial' }), true)
     assert.equal(f.order().status, 'partially_refunded')
     assert.equal(await findTemplatePurchase(f.database, 'buyer', once.templateSlug), null)
-    f.refunds.push({ id: 're_2', amount: 99, status: 'succeeded' })
+    f.refunds.push({ id: 're_2', amount: onceAmount - 100, status: 'succeeded' })
     const complete = refundEvent({ id: 'evt_full', type: 'refund.updated', livemode: false, created: 101, data: { object: { charge: 'ch_once' } } })
     assert.equal(await f.deliver(complete), true)
     assert.equal(await f.deliver(complete), true)
@@ -427,7 +476,7 @@ for (const timing of ['before paid webhook', 'before use', 'after use']) {
     assert.equal(f.order().status, 'refunded')
     assert.equal(f.count('generation_purchase_refunds'), 1)
     const audit = f.sqlite.prepare('SELECT refunded_amount,used_generation_id FROM generation_purchase_refunds WHERE order_id=?').get(orderId)
-    assert.equal(audit.refunded_amount, 199)
+    assert.equal(audit.refunded_amount, onceAmount)
     assert.equal(audit.used_generation_id, timing === 'after use' ? 'gen_used' : null)
     assert.equal(await findTemplatePurchase(f.database, 'buyer', once.templateSlug, orderId), null)
   })
@@ -487,7 +536,7 @@ test('template summary prioritizes reservations then all compatible unused purch
   assert.equal(reserved.state, 'reserved')
   assert.equal(reserved.taskId, task.id)
   assert.equal(reserved.availableCount, 1)
-  f.sqlite.prepare("UPDATE video_generations SET status='failed' WHERE id=?").run(task.id)
+  f.sqlite.prepare("UPDATE video_generations SET status='failed', terminal_at=unixepoch(), error_at=unixepoch(), error_code='fixture_failed' WHERE id=?").run(task.id)
   assert.equal((await lookup(selection)).availableCount, 2)
   status.run('partially_refunded', a.orderId)
   assert.equal((await lookup(selection)).availableCount, 1)
@@ -513,3 +562,22 @@ test('resuming needs live unpaid open Session evidence for this order', async t 
   assert.equal(completed.state, 'confirming')
   assert.equal(completed.resumeKey, null)
 })
+
+for (const [id, [key]] of Object.entries(mappedPrices)) {
+  test(`Checkout freezes the catalog subtotal for ${key} and fulfills the purchased quantity once`, async t => {
+    const f = await fixture(t)
+    const product = BILLING_PRODUCTS[key]
+    const { orderId } = await f.buy(key === DEFAULT_GENERATION_KEY ? once : { productKey: key })
+    assert.equal(f.requests[0].params.get('line_items[0][price]'), id)
+    assert.equal(f.order().amount, priceAmount(id))
+    assert.equal(f.order().amount, product.amount)
+    assert.equal(f.order().currency, 'USD')
+    const event = f.event({}, orderId)
+    assert.equal(await f.deliver(event), true)
+    assert.equal(await f.deliver(event), true)
+    if (product.productType === 'credit_pack') {
+      assert.equal(await getAvailableCredits(f.database, 'buyer', new Date()), product.credits)
+      assert.equal(product.validityDays, 365)
+    } else assert.equal(f.count('generation_entitlements'), 1)
+  })
+}
