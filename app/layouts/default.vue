@@ -1,24 +1,28 @@
 <script setup lang="ts">
+import { legalPolicies } from '~/utils/legal-policies'
+
 const route = useRoute()
 const templateStage = computed(() => /^\/(?:templates\/[^/]+|demo_templates)\/?$/.test(route.path))
+const legal = computed(() => Object.values(legalPolicies).some(item => item.path === route.path.replace(/\/$/, '')))
 const creations = computed(() => route.path === '/my-creations')
 const libraryTheme = computed(() => /^\/(?:templates|pricing)\/?$/.test(route.path))
-const dark = computed(() => libraryTheme.value || templateStage.value || creations.value)
+const darkShell = computed(() => templateStage.value || creations.value || legal.value)
+const dark = computed(() => libraryTheme.value || darkShell.value)
 const logoBackground = computed(() => dark.value ? 'dark' : 'light')
 </script>
 <template>
-  <div :class="templateStage || creations ? 'generator-shell' : 'site-shell'">
+  <div :class="darkShell ? 'generator-shell' : 'site-shell'">
     <header class="site-header" :class="{ 'site-header--dark': dark }">
       <div class="container header-inner">
         <HeaderBrand :background="logoBackground" :height="23" />
         <nav class="nav" aria-label="Main"><NuxtLink to="/templates">Templates</NuxtLink><NuxtLink to="/pricing">Pricing</NuxtLink><AuthActions /></nav>
       </div>
     </header>
-    <main :class="templateStage || creations ? 'generator-main' : 'container'"><slot /></main>
+    <main :class="darkShell ? 'generator-main' : 'container'"><slot /></main>
     <footer class="site-footer" :class="{ 'site-footer--dark': dark }">
       <div class="container footer-inner">
         <span class="footer-brand">© {{ new Date().getFullYear() }} <BrandLogo :background="logoBackground" :height="16" /></span>
-        <nav class="nav" aria-label="Legal"><NuxtLink to="/terms">Terms</NuxtLink><NuxtLink to="/privacy">Privacy</NuxtLink><NuxtLink to="/refund-policy">Refunds</NuxtLink></nav>
+        <LegalFooterLinks />
       </div>
     </footer>
   </div>

@@ -21,6 +21,7 @@ const createHref = featured ? `/templates/${featured.slug}#create` : '/templates
       </NuxtLink>
     </header>
     <slot />
+    <footer class="site-footer site-footer--dark"><div class="container footer-inner"><LegalFooterLinks /></div></footer>
   </div>
 </template>
 

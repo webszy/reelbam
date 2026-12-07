@@ -68,7 +68,7 @@ GA4 ID `G-SNYP5DWY31` 直接写在 `app/plugins/analytics.client.ts`，不需要
 
 `.env` 仍用于配置站点名称、描述和 `NUXT_PUBLIC_SITE_URL`，生产环境通过 Worker vars 配置这些站点信息。
 
-`/terms`、`/privacy`、`/refund-policy` 是明确的待发布占位页，没有复制原站法律条款，上线前填写自己的内容。UI 没有假称现有个人资料编辑页；账号管理使用 Clerk UserButton。
+`pnpm dev` 可在 `/privacy`、`/terms` 和 `/refund-policy` 审阅英文 v1.0 草稿。生产和 Preview 构建显示未发布提示。正文、发布阻塞及审阅记录见[法律政策规范](docs/legal/LEGAL_POLICY_SPEC.md)。UI 没有假称现有个人资料编辑页；账号管理使用 Clerk UserButton。
 
 ## 部署到自己的 Worker / D1
 

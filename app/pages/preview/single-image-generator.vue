@@ -380,11 +380,7 @@ onBeforeUnmount(() => {
           © {{ new Date().getFullYear() }}
           <BrandLogo background="dark" :height="16" />
         </span>
-        <nav class="nav" aria-label="Legal">
-          <NuxtLink to="/terms">Terms</NuxtLink>
-          <NuxtLink to="/privacy">Privacy</NuxtLink>
-          <NuxtLink to="/refund-policy">Refunds</NuxtLink>
-        </nav>
+        <LegalFooterLinks />
       </div>
     </footer>
 

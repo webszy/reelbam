@@ -264,10 +264,12 @@ onMounted(() => trackCreation('template_viewed', props.generator.slug))
   >
     <template #upload-action>
       <button v-if="access?.uploadAllowed && uploadState === 'selected'" type="button" class="test-action" :disabled="inputLocked || !!starting" @click="upload">Upload image</button>
+      <NuxtLink to="/privacy" class="inline-action" target="_blank" rel="noopener">How ReelBam handles uploaded photos</NuxtLink>
       <p v-if="notice" role="status">{{ notice }}</p>
     </template>
     <template #payment-actions>
       <div class="payment-actions">
+        <NuxtLink to="/refund-policy" class="inline-action" target="_blank" rel="noopener">Payment &amp; Refund Policy</NuxtLink>
         <button v-if="configured && returnOrder && !user && !checkingSession && !cancelled" type="button" class="inline-action" @click="login">Sign in to view your order</button>
         <button v-if="purchase && ['resume', 'confirming', 'fulfilling'].includes(onceState)" type="button" class="inline-action" @click="payment.open(purchase.orderId)">Check existing order</button>
         <a v-if="continuationUrl && !openingOnce" :href="continuationUrl" target="_blank" rel="noopener noreferrer" class="inline-action">Continue to Stripe Checkout ↗</a>

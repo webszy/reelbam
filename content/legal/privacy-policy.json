@@ -1,0 +1,192 @@
+{
+  "version": "1.0",
+  "updated": "2026-12-07",
+  "sections": [
+    {
+      "id": "scope",
+      "heading": "Who handles your information",
+      "paragraphs": [
+        "This policy covers reelbam.app, including browsing templates, signing in, buying generation rights and using My Creations. ReelBam is the service that turns an image you supply into a video using a preset template. In this policy, “we” means the operator of ReelBam.",
+        "TODO before publication: identify the operator, its registered address and its country of registration."
+      ]
+    },
+    {
+      "id": "account",
+      "heading": "Your account and sign-in",
+      "paragraphs": [
+        "Clerk handles sign-in and verification. Depending on the method offered, you may enter an email address and credentials or sign in with an external account such as Google. Clerk processes the information needed to verify you, including session and device information. ReelBam receives your verified account identity rather than your password.",
+        "We link a ReelBam account ID to your Clerk ID. Where available, we store your email and verification status, name, display name, username, avatar URL, profile timestamps and recent account activity. We use that link to keep your purchases and Creations accessible to the right account."
+      ]
+    },
+    {
+      "id": "uploads",
+      "heading": "What happens to an uploaded photo",
+      "paragraphs": [
+        "You can preview a selected photo on your device. When you upload it, including when you confirm a generation that needs it, we check its type, size and dimensions and save the image bytes in private Cloudflare R2 storage. The database holds a reference, owner, file measurements, checksum, status and timestamps. The job queue carries references.",
+        "We use Uploaded Images to make the video you request, including the checks and recovery work needed to finish that request. An upload normally becomes eligible for cleanup 24 hours after upload. A job still running or under review can keep the image longer. Scheduled cleanup retries after storage errors. A photo you upload but never use also expires.",
+        "Your original is not part of My Creations. You may need to select the photo again to make another video."
+      ]
+    },
+    {
+      "id": "ai-processing",
+      "heading": "What the AI Provider receives",
+      "paragraphs": [
+        "When you start a generation, we supply fal.ai with the selected image and the instructions for the template. The current templates use the Kling 2.5 Turbo Standard image-to-video model through fal.ai. An AI Provider and its model operator may process these materials to run the model and apply safety rules.",
+        "In the hosted workflow, a short-lived link lets the provider read the image for that job. Authorized local testing may send the image encoded directly in the request. Both methods give the provider access to the image itself.",
+        "We ask fal.ai to omit request and response contents from its request history and request a 24-hour lifetime for generated files on its media service. The provider can still hold processing records, temporary media or logs. A temporary provider media URL may be readable by anyone who obtains it. We give you a separate, account-protected copy on ReelBam."
+      ],
+      "links": [
+        {
+          "text": "fal.ai data retention controls",
+          "href": "https://fal.ai/docs/documentation/model-apis/media-expiration"
+        }
+      ]
+    },
+    {
+      "id": "creations",
+      "heading": "What stays in My Creations",
+      "paragraphs": [
+        "We store the generated video and records of the template, job, time, status and payment or Credits used. The cover shown in your library is template artwork. You can play or download an available video while signed in to the account that owns it. We do not publish your Creations in a public gallery.",
+        "Keep a downloaded copy of videos you want to retain. We have no fixed retention period to offer for Generated Content, and storage or access can end. A completed job can still have a delivery problem. A downloaded copy, or a copy you share elsewhere, is outside our storage."
+      ]
+    },
+    {
+      "id": "likeness",
+      "heading": "When a photo shows a person",
+      "paragraphs": [
+        "Photos and the videos made from them can identify people. Our templates use facial appearance to animate the subject. ReelBam does not use these photos to authenticate people, match faces against other users or maintain a facial identity database. Only supply images and likenesses you have permission to use for the intended video and audience."
+      ]
+    },
+    {
+      "id": "training",
+      "heading": "AI training and public display",
+      "paragraphs": [
+        "ReelBam does not run a model-training pipeline on your Uploaded Images or Creations. Uploading a photo gives us permission to process it for your request. Public display in an advertisement or template example requires separate permission.",
+        "fal.ai’s API terms restrict the use of client content to train its products and extend that restriction to covered third-party APIs. Its catalog currently lists our Kling endpoint as enterprise-ready. The terms allow exceptions for designated endpoints and separate uses of service usage data. A training restriction does not set a deletion deadline for provider files or logs."
+      ],
+      "links": [
+        {
+          "text": "fal.ai API Services terms",
+          "href": "https://fal.ai/legal/api-services"
+        }
+      ]
+    },
+    {
+      "id": "billing",
+      "heading": "Payments and billing records",
+      "paragraphs": [
+        "You enter payment details at Stripe-hosted checkout. Stripe can collect billing and contact details, payment credentials, transaction and fraud-prevention information. For orders sold through Link, Stripe Managed Payments handles the sale and related transaction support.",
+        "We send account and order identifiers and product details to match the payment. We keep order and payment references, amounts, currency, purchased benefits, payment status and Credits activity. Our checkout does not collect your full card number or security code."
+      ]
+    },
+    {
+      "id": "analytics",
+      "heading": "Cookies, device storage and analytics",
+      "paragraphs": [
+        "Clerk uses cookies and session information for sign-in. ReelBam uses browser storage to recover a sign-in or checkout, a selected photo and an unconfirmed request. A local photo draft has a 15-minute reuse window. An expired copy may remain on a device until a later cleanup or until you clear site data.",
+        "Google Analytics 4 measures pages and interactions such as starting an upload, requesting a video, viewing a result or clicking download. The site loads Google’s analytics tag on page visits. Events can include a template, task ID, error category, hostname and test indicator. Page views include the path, title and referring page, with query strings and fragments removed from reported page addresses. Google may receive browser and connection data and use analytics cookies. Google Signals and ad personalization are disabled in our tag configuration.",
+        "Your browser can restrict cookies or clear site data. Clearing site data can interrupt sign-in and discard local drafts. Contact us about information already collected."
+      ]
+    },
+    {
+      "id": "purposes",
+      "heading": "Why we process information",
+      "paragraphs": [
+        "We use account, image and order information to carry out your instructions, deliver Creations and resolve missing purchases or files. We use limited operational records to protect accounts, prevent duplicate charges or jobs, investigate abuse and diagnose failures. We use site activity to understand how people use the Services. If you contact us, we use the information you choose to send to handle your request.",
+        "Where a legal basis is required, providing the requested service or fulfilling a purchase can require processing. Security and reliability may rely on legitimate interests, subject to your rights. Tax and accounting records may be required by law. Consent requirements for optional analytics depend on your jurisdiction."
+      ]
+    },
+    {
+      "id": "providers",
+      "heading": "Who receives information",
+      "paragraphs": [
+        "These services support different parts of your visit. A provider may also process data under its own privacy notice for purposes such as payment compliance or account security."
+      ],
+      "providers": [
+        {
+          "name": "Clerk",
+          "purpose": "Sign-in and account management.",
+          "information": "Identifiers, credentials used with Clerk, profile, session and security data.",
+          "policy": "https://clerk.com/legal/privacy"
+        },
+        {
+          "name": "Cloudflare",
+          "purpose": "Hosting, storage and job delivery.",
+          "information": "Network requests, database records, private images and videos, queue references and diagnostic events.",
+          "policy": "https://www.cloudflare.com/privacypolicy/"
+        },
+        {
+          "name": "fal.ai",
+          "purpose": "AI video generation and safety checks.",
+          "information": "Image, template instructions, job information and generated media, including downstream model processing.",
+          "policy": "https://fal.ai/legal/privacy-policy"
+        },
+        {
+          "name": "Stripe",
+          "purpose": "Hosted checkout, transaction support and fraud prevention.",
+          "information": "Purchase identifiers, billing details, payment method, amount and payment status.",
+          "policy": "https://stripe.com/privacy"
+        },
+        {
+          "name": "Google",
+          "purpose": "Site analytics and, when selected, Google sign-in through Clerk.",
+          "information": "Browser and usage events for analytics, and identity information for sign-in.",
+          "policy": "https://policies.google.com/privacy"
+        }
+      ]
+    },
+    {
+      "id": "disclosure",
+      "heading": "Other disclosures and international processing",
+      "paragraphs": [
+        "We may disclose information where needed to respond to a valid legal demand, address a rights complaint, protect a person from harm or resolve a payment dispute. We limit the information shared to what the purpose requires.",
+        "Our providers may process information outside your country. Applicable laws may require agreements or other safeguards for transfers. You can ask which safeguards apply to your information."
+      ]
+    },
+    {
+      "id": "retention",
+      "heading": "Retention and deletion",
+      "paragraphs": [
+        "Uploaded Images follow the temporary process above. Our task and security records can retain identifiers, status, timing and evidence needed to resolve a case after the image is removed. We may need to retain payments, Credits entries or dispute evidence for accounting, tax, fraud prevention and legal obligations. The period depends on the record and the applicable obligation.",
+        "You can request deletion of a Creation or your account data. My Creations has no self-service delete action. Closing an identity account with Clerk does not automatically erase ReelBam files or settle an order or balance. Identify the account and any specific Creation when you contact us. We may verify ownership and explain which records must be retained."
+      ]
+    },
+    {
+      "id": "security",
+      "heading": "How we protect access",
+      "paragraphs": [
+        "When you visit, our hosting provider receives connection information such as your IP address and browser request headers to route and protect the request. We verify the signed-in account before serving private Creations and use temporary, job-specific access for provider reads. We record operational identifiers and errors to investigate problems. No online service can guarantee complete security. Contact us if you suspect someone has accessed your account or media."
+      ]
+    },
+    {
+      "id": "rights",
+      "heading": "Your privacy rights",
+      "paragraphs": [
+        "Depending on where you live, you may ask to access, correct, delete or receive a portable copy of your personal information, restrict or object to processing, or withdraw consent for future processing. You may also complain to your local data protection authority.",
+        "Use the privacy contact below and explain what you want us to do. An authorized representative can identify whom they represent. We may ask for enough information to verify the account or their authority. Please leave out passwords, full card numbers and unnecessary photos."
+      ]
+    },
+    {
+      "id": "children",
+      "heading": "Children and photos of minors",
+      "paragraphs": [
+        "The generation service is intended for adult end users. People under 18 may not use fal-powered generation. If the age of legal majority where you live is higher, that higher age applies. If you believe a child has used the Services or that an image was submitted without authority, contact us with the relevant account or Creation reference.",
+        "A person appearing in a photo is a separate matter from the account holder’s eligibility. TODO before publication: specify the approved rule for an adult submitting an image that depicts a minor."
+      ]
+    },
+    {
+      "id": "changes",
+      "heading": "Changes to this policy",
+      "paragraphs": [
+        "When our practices change, we will update the policy and its revision date. Where the law requires notice or consent for a material change, we will provide it before applying the change."
+      ]
+    },
+    {
+      "id": "contact",
+      "heading": "Contact us",
+      "paragraphs": [
+        "For privacy requests, questions about a provider or a report about your likeness, contact the ReelBam operator. TODO before publication: insert the verified privacy email and postal contact."
+      ]
+    }
+  ]
+}

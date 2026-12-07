@@ -50,7 +50,7 @@ function describePack(pack: typeof packs[number]) {
       <span class="packs-rule" aria-hidden="true" />
       <p v-if="purchasesUnavailable" id="pricing-availability" class="packs-status">Purchases unavailable</p>
     </div>
-    <p id="pricing-beta-access" class="packs-lede">Video generation is currently limited to approved testers. Credits expire {{ packs[0]?.validityDays }} days after payment, including during the beta.</p>
+    <p id="pricing-beta-access" class="packs-lede">Video generation is currently limited to approved testers. Credits expire {{ packs[0]?.validityDays }} days after payment, including during the beta. <NuxtLink class="underline" to="/refund-policy">Payment &amp; Refund Policy</NuxtLink></p>
 
     <div class="pack-grid">
       <article

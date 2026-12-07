@@ -1,0 +1,180 @@
+{
+  "version": "1.0",
+  "updated": "2026-12-07",
+  "sections": [
+    {
+      "id": "agreement",
+      "heading": "Who these terms cover",
+      "paragraphs": [
+        "These Terms govern your use of the ReelBam website, templates, generation tools and private video library (the Services). Once these Terms take effect, using the Services means agreeing to them. If you use them on behalf of a business, you must be authorized to act for that business.",
+        "TODO before publication: identify the contracting operator and registered address. This draft has no effective date."
+      ]
+    },
+    {
+      "id": "eligibility",
+      "heading": "Who can use an account",
+      "paragraphs": [
+        "To register or use generation, you must be at least 18 and have reached the age of legal majority where you live. You must be legally permitted to use the Services and the AI Provider in your location. Keep your sign-in details secure, provide accurate account information and contact us if someone else gains access. Purchases and private Creations are associated with the account used to make them."
+      ]
+    },
+    {
+      "id": "service",
+      "heading": "Choosing a template and making a video",
+      "paragraphs": [
+        "Choose a template, check its requirements and supply an image you have permission to use. Each template uses preset instructions and a particular model. You confirm the purchase or Credits cost shown for your choice. Buying Generate Once saves a right to generate. The video job starts when you separately confirm generation.",
+        "During the beta, access to generation is limited to approved accounts. A sample or a publicly visible template does not by itself give an account access to live generation. Provider availability, queues, safety checks and recovery can affect how long a job takes."
+      ]
+    },
+    {
+      "id": "user-content",
+      "heading": "Your images and our permission to process them",
+      "paragraphs": [
+        "User Content includes the images and other materials you supply. Uploaded Images are photos you send for a generation. You keep the rights you already have in your User Content. When someone else owns the photo, you need their permission to upload and animate it.",
+        "You give ReelBam a nonexclusive, royalty-free license to copy, transmit, temporarily store and transform the image and to let its service providers do that work for your request. This permission also covers delivering your video, investigating the job and meeting applicable legal obligations. It lasts only as long as those purposes require. We would ask separately before using your work in advertising, a public gallery or a template example."
+      ]
+    },
+    {
+      "id": "likeness",
+      "heading": "Permission from people shown",
+      "paragraphs": [
+        "A photographer’s permission and the permission of the person pictured can be different. Obtain the rights and consents needed for the animation and for where you intend to show it. For example, consent to a family photo may not cover an advertisement that appears to endorse a product. Do not impersonate another person or use their likeness without authority.",
+        "TODO before publication: confirm the separate rule for adult uploads depicting minors. The end-user age requirement applies to the person using the service. Sexualization or exploitation of children is prohibited in every case."
+      ]
+    },
+    {
+      "id": "outputs",
+      "heading": "Generated videos and ownership",
+      "paragraphs": [
+        "Generated Content is the video produced for your request. Your Creations are the jobs and results associated with your account. As between you and ReelBam, you retain any rights you have in your Generated Content. You may download it and use or share it for lawful purposes within the permissions described here.",
+        "The model can change expressions, movement, objects and fine details. The result may differ from a template example, resemble another user’s result or contain unexpected or inaccurate material. Review the video before sharing it. Copyright protection depends on the law and your own creative contribution. We cannot promise exclusivity or that you will obtain copyright in every element."
+      ]
+    },
+    {
+      "id": "commercial",
+      "heading": "Using a Creation commercially",
+      "paragraphs": [
+        "fal.ai lists the Kling 2.5 Turbo Standard image-to-video endpoint used by the current templates for commercial use. That listing concerns the model. Your ability to use a particular video in an ad, client project or monetized post also depends on the licenses for materials in the video, the rights of people shown, the applicable provider terms and the law.",
+        "Check these permissions before publishing, including releases for any implied endorsement and licenses for audio or branding you add later. A template sample is not licensed for use in your own campaign merely because you purchased a generation."
+      ],
+      "links": [
+        {
+          "text": "Current model listing",
+          "href": "https://fal.ai/models/fal-ai/kling-video/v2.5-turbo/standard/image-to-video"
+        }
+      ]
+    },
+    {
+      "id": "platform",
+      "heading": "ReelBam templates and third-party materials",
+      "paragraphs": [
+        "ReelBam and its licensors retain their rights in the site, software, brand, designs, template artwork, internal prompts and generation settings. You may use the template through the Services to make your video. The model and any third-party assets remain subject to their owners’ rights. A purchase grants no right to extract, redistribute or resell those materials or to train a competing model using provider outputs."
+      ]
+    },
+    {
+      "id": "acceptable-use",
+      "heading": "Content and conduct rules",
+      "paragraphs": [
+        "These rules cover uploads, attempts to generate a video and use of the result. You must not use ReelBam to do any of the following."
+      ],
+      "points": [
+        "Create, request or distribute unlawful material, child sexual abuse material, sexual exploitation, grooming, trafficking, sexually explicit material or non-consensual intimate imagery, including fabricated images.",
+        "Produce malicious deepfakes, impersonate someone, invent endorsements, or pass off synthetic footage as real to defraud, mislead or harm people. Identify AI-generated material when required.",
+        "Threaten or harass people, promote hate or violence, or infringe copyright, trademark, privacy or likeness rights.",
+        "Access another person’s account or media, submit stolen payment information, commit payment fraud, overload the Services, extract private prompts or model weights, or bypass safety filters, payment controls or access restrictions."
+      ]
+    },
+    {
+      "id": "ai-providers",
+      "heading": "Third-party generation services",
+      "paragraphs": [
+        "ReelBam sends your generation request to fal.ai. When you use fal-powered generation, the linked fal.ai Terms of Service and Acceptable Use Policy apply to that use. Follow their restrictions on harmful content and misuse of models. A provider may reject an image or interrupt a job. You can follow the original request in My Creations. For a missing or defective result, see the Payment & Refund Policy."
+      ],
+      "links": [
+        {
+          "text": "fal.ai Terms of Service",
+          "href": "https://fal.ai/legal/terms-of-service"
+        },
+        {
+          "text": "fal.ai Acceptable Use Policy",
+          "href": "https://fal.ai/legal/acceptable-use-policy"
+        },
+        {
+          "text": "Payment & Refund Policy",
+          "href": "/refund-policy"
+        }
+      ]
+    },
+    {
+      "id": "purchases",
+      "heading": "Purchases and technical failures",
+      "paragraphs": [
+        "Generate Once buys one Generation Entitlement for the selected template. Credits Packs add prepaid Credits to your account. The price and benefits confirmed for a completed purchase apply to that order. The Payment & Refund Policy explains when a job uses a benefit, when it is restored and how to raise a billing or delivery problem."
+      ],
+      "links": [
+        {
+          "text": "Payment & Refund Policy",
+          "href": "/refund-policy"
+        }
+      ]
+    },
+    {
+      "id": "storage",
+      "heading": "Keeping your Creations",
+      "paragraphs": [
+        "ReelBam keeps Uploaded Images temporarily for generation and recovery. It saves finished videos privately for playback and download. You may need to upload your image again for a new generation. Download videos you want to keep. We do not promise permanent availability. The Privacy Policy explains retention, provider processing and deletion requests."
+      ],
+      "links": [
+        {
+          "text": "Privacy Policy",
+          "href": "/privacy"
+        }
+      ]
+    },
+    {
+      "id": "complaints",
+      "heading": "Reporting misuse or a rights violation",
+      "paragraphs": [
+        "If a Creation uses your likeness or work without authority, contact us with a description, a Creation reference or location if known, the basis for your rights and a way to reach you. Describe the problem without attaching intimate or exploitative material. You may report on behalf of a rights holder if authorized. We may request information needed to identify the material and assess the complaint."
+      ]
+    },
+    {
+      "id": "suspension",
+      "heading": "Restrictions and closing your account",
+      "paragraphs": [
+        "We may restrict generation, remove access to content, or suspend or close an account to address a serious or repeated breach, credible safety concern, fraud or legal requirement. We may preserve information needed to investigate and report unlawful activity where required. Contact us to contest a restriction or request closure.",
+        "Closure can affect access to stored work. We review outstanding orders and entitlements under the Payment & Refund Policy and applicable law. A restriction does not by itself settle a payment dispute or erase records that must be kept."
+      ]
+    },
+    {
+      "id": "availability",
+      "heading": "Availability and warranties",
+      "paragraphs": [
+        "Templates, models and access can change. If a paid Generation Entitlement can no longer be delivered on its purchased terms, contact us with the order reference for review. We cannot guarantee continuous service, a particular creative outcome or suitability for every publication. You retain applicable legal rights to a service delivered with reasonable care and to remedies for defects or non-delivery."
+      ]
+    },
+    {
+      "id": "liability",
+      "heading": "Responsibility for loss and third-party claims",
+      "paragraphs": [
+        "Each party is responsible for losses it causes to the extent provided by applicable law. Nothing in these Terms excludes liability that the law does not allow us to limit, or removes a consumer remedy.",
+        "If you use ReelBam for a business and a third party makes a claim because you supplied material without the necessary rights or intentionally misused the Services, you are responsible, to the extent permitted by law, for reasonable losses and costs attributable to your breach. We will notify you of the claim and allow you to participate in its defense. This provision does not shift responsibility for ReelBam’s own conduct to you."
+      ]
+    },
+    {
+      "id": "disputes",
+      "heading": "Governing law and resolving a dispute",
+      "paragraphs": [
+        "Contact us with enough detail to identify the issue and the outcome you seek. You keep any right to seek a remedy in a court or from a regulator available to you under mandatory law.",
+        "TODO before publication: specify the governing law, forum and any applicable local consumer dispute options after the operator and markets are confirmed."
+      ]
+    },
+    {
+      "id": "updates",
+      "heading": "Changes and contact",
+      "paragraphs": [
+        "We will identify revisions by date and give notice or seek agreement where required. Changes to future offers do not change the price or benefits of a completed purchase.",
+        "TODO before publication: insert the verified contact for general questions, rights complaints and challenges to an account restriction."
+      ]
+    }
+  ]
+}

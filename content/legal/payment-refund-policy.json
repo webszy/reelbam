@@ -1,0 +1,120 @@
+{
+  "version": "1.0",
+  "updated": "2026-12-07",
+  "sections": [
+    {
+      "id": "scope",
+      "heading": "What you can buy",
+      "paragraphs": [
+        "Where purchases are enabled, ReelBam offers two one-time purchases. Generate Once gives your account one Generation Entitlement for the selected template. A Credits Pack gives your account prepaid units called Credits, which you can spend on eligible templates. Generation during the beta is limited to approved accounts. Check your access before buying."
+      ]
+    },
+    {
+      "id": "price",
+      "heading": "Price, currency and tax",
+      "paragraphs": [
+        "Review the product, price, currency and applicable taxes shown at checkout before you pay. ReelBam records the offer for that order. A later promotion or price change applies to new purchases. It does not change what you bought or paid."
+      ]
+    },
+    {
+      "id": "payment",
+      "heading": "Checkout and confirmation",
+      "paragraphs": [
+        "Stripe hosts checkout. New orders use Stripe Managed Payments, under which Stripe acts as merchant of record and identifies the sale through Link. Check the seller and transaction support details on your checkout or receipt, especially for an older order. ReelBam handles questions about template access, Credits and video delivery.",
+        "We issue the purchased benefit to the signed-in account after verifying payment. Some payments take time to confirm. If you return to a pending order, check its status before paying again. Repeated confirmation of the same payment should issue the benefit only once."
+      ]
+    },
+    {
+      "id": "generate-once",
+      "heading": "Using Generate Once",
+      "paragraphs": [
+        "You can return to the purchased template, select or upload your photo and confirm generation. The accepted job reserves that Generation Entitlement while it runs. When ReelBam validates and stores the completed video, it records the entitlement as used.",
+        "Generate Once has no configured time-based expiry in the current system. The 365-day Credits Pack period applies only to purchased Credits. If the purchased template is unavailable or its supported settings have changed, ask us to review that order."
+      ]
+    },
+    {
+      "id": "credits",
+      "heading": "How Credits are spent and expire",
+      "paragraphs": [
+        "Each current Credits Pack is valid for 365 days from its confirmed payment time, including during the beta. Packs keep their own expiry dates. The template shows the Credits cost before you confirm. An accepted job deducts that amount from your eligible balance, using Credits closest to expiry first. Expired Credits are no longer spendable.",
+        "Credits are linked to the purchasing account. ReelBam offers no way to transfer them to another account or withdraw their face value in cash. A refund of a payment is handled separately."
+      ]
+    },
+    {
+      "id": "failure",
+      "heading": "When a generation fails",
+      "paragraphs": [
+        "If a job settles as failed, ReelBam releases its reserved Generate Once entitlement if the order remains eligible. If it used Credits, ReelBam returns them against the original grants. They keep their original expiry. Prior refunds, revocations or expiry can reduce the amount available to spend again. Check My Creations for the settled result.",
+        "Restoring a Generation Entitlement or Credits lets you make another eligible request. It does not send money to your payment method. A fresh generation after a delivered video uses a new entitlement or a new Credits charge unless a remedy is agreed or required by law."
+      ]
+    },
+    {
+      "id": "uncertain",
+      "heading": "When the status is unclear",
+      "paragraphs": [
+        "A timeout, lost connection or delayed provider response may leave the original job running. Reopen it in My Creations. We check or recover that request, using its provider reference when available. While the outcome is unknown, its entitlement may remain reserved or its Credits deducted. Submitting a different request can start a separately charged job."
+      ]
+    },
+    {
+      "id": "delivery",
+      "heading": "If the video is missing or defective",
+      "paragraphs": [
+        "A provider finishing its work is only one step. ReelBam must also retrieve, validate and store the video. If delivery is interrupted, the original job may remain in recovery or require investigation. A video that stops playing after delivery is a delivery issue you can report even when the job shows Completed.",
+        "Tell us if the file cannot be played or downloaded, materially fails the purchased specification, or repeatedly fails delivery. Include the Creation reference and what you observed. We will review the technical issue and the remedy available under the transaction terms and applicable law. Ordinary variations in motion or expression are part of generation. A preference for a different creative result is a separate question from a broken or missing file."
+      ]
+    },
+    {
+      "id": "refund-review",
+      "heading": "Requesting a cash refund",
+      "paragraphs": [
+        "You can request a review for a verified duplicate payment, a missing entitlement, a material defect, repeated non-delivery or an unused purchase. Tell us if a pack has been partly used or has expired so we can identify the relevant balance. We will check the original order, payment and delivery record and explain the outcome. A job failure alone does not automatically start a cash refund.",
+        "The merchant of record may handle a request under its buyer terms. Approved monetary refunds normally go back through the original payment method. Processing and bank posting times vary.",
+        "TODO before publication: approve voluntary refund eligibility, time limits and exclusions for unused, partly used and expired purchases and for creative dissatisfaction. Statutory remedies apply regardless of those decisions."
+      ]
+    },
+    {
+      "id": "adjustments",
+      "heading": "What a refund does to purchased benefits",
+      "paragraphs": [
+        "A confirmed refund of a Generate Once order, including a partial refund, makes the single, indivisible entitlement unavailable for a new job. If the job was already completed or finishes while the refund is being processed, we record the use against the refunded order.",
+        "For a refunded Credits Pack, we need to reconcile the payment and the remaining Credits from that pack. This can require manual review. The balance shown while that review is pending may not yet reflect the refund. We distinguish the returned payment from any adjustment to Credits."
+      ]
+    },
+    {
+      "id": "missing-payment",
+      "heading": "Missing purchases, duplicates and disputes",
+      "paragraphs": [
+        "If a payment appears on your receipt but your account has no matching entitlement, sign in to the account used at checkout and reopen the original order. Contact us with the order number, date, charged amount and currency if the benefit is still missing. For suspected duplicates, include both transaction references. Please omit full card details and passwords.",
+        "For an unrecognized charge, you may also contact your payment provider or bank. For a sale through Link you can use its transaction support. A bank dispute follows the payment provider’s process. Contacting ReelBam does not remove your right to dispute a charge."
+      ],
+      "links": [
+        {
+          "text": "Link transaction support",
+          "href": "https://support.link.com/topics/sold-through-link"
+        }
+      ]
+    },
+    {
+      "id": "promotions",
+      "heading": "Offers and promotional Credits",
+      "paragraphs": [
+        "A seasonal price, when offered, appears before purchase. A discount changes the order price. Promotional or test Credits are separate from a purchased pack and may have their own limits. The existence of test Credits does not entitle every new account to a bonus."
+      ]
+    },
+    {
+      "id": "consumer-rights",
+      "heading": "Your rights as a consumer",
+      "paragraphs": [
+        "Mandatory rights in your country continue to apply, including any rights relating to cancellation, defective digital content or failure to supply. Depending on your location, a distance purchase may carry a withdrawal period. Starting delivery during that period may affect the right only where applicable legal requirements have been met, including any required express request, consent and acknowledgment. Purchasing Credits or pressing Generate does not by itself waive a statutory right."
+      ]
+    },
+    {
+      "id": "contact",
+      "heading": "Contact about an order",
+      "paragraphs": [
+        "For an access or delivery issue, give ReelBam your account email and order or Creation reference. For payment questions, you can also use the merchant contact shown on your receipt.",
+        "TODO before publication: insert the monitored ReelBam support address and verify the refund request route."
+      ]
+    }
+  ]
+}
