@@ -48,16 +48,19 @@ export async function recordOutputAvailability(database: Database, userId: strin
     eq(videoAssets.outputUnavailable, !unavailable)))
 }
 
-function publicCreation(row: CreationRow, outputReady: boolean): Creation {
-  let status: Creation['status']
-  switch (row.status) {
-    case 'submitting': status = 'queued'; break
-    case 'processing': status = row.phase === 'IN_QUEUE' ? 'queued' : 'processing'; break
-    case 'submission_unknown': status = 'recovering'; break
-    case 'storing': status = 'saving'; break
-    case 'queued': case 'failed': case 'succeeded': status = row.status; break
-    default: status = 'needs_review'
+export function creationStatus(status: CreationRow['status'], phase: CreationRow['phase']): Creation['status'] {
+  switch (status) {
+    case 'submitting': return 'queued'
+    case 'processing': return phase === 'IN_QUEUE' ? 'queued' : 'processing'
+    case 'submission_unknown': return 'recovering'
+    case 'storing': return 'saving'
+    case 'queued': case 'failed': case 'succeeded': return status
+    default: return 'needs_review'
   }
+}
+
+function publicCreation(row: CreationRow, outputReady: boolean): Creation {
+  let status = creationStatus(row.status, row.phase)
   const missing = status === 'succeeded' && !outputReady
   if (missing) status = 'needs_review'
   let message: string | null = null

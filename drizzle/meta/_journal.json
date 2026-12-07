@@ -71,6 +71,13 @@
       "when": 1796398718539,
       "tag": "0009_generation_entitlement_booking",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796631914849,
+      "tag": "0010_generation_purchase_recovery",
+      "breakpoints": true
     }
   ]
 }

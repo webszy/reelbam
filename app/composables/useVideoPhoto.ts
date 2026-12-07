@@ -1,6 +1,6 @@
 import type { GenerationAccess, TemplatePurchase } from '../../shared/creation.ts'
 import type { ImageUploadState, SelectedInputImage } from '../components/generator/single-image/types.ts'
-import { draftLifetime, forgetLoginPhoto, readLoginPhoto, takeLoginPhoto, saveLoginPhoto, sweepLoginPhotos, type LoginPhoto } from '../utils/video-draft.ts'
+import { draftLifetime, readCheckoutPhoto, forgetLoginPhoto, readLoginPhoto, takeLoginPhoto, saveLoginPhoto, sweepLoginPhotos, type LoginPhoto } from '../utils/video-draft.ts'
 import { trackCreation } from '../utils/creation-analytics.ts'
 
 export function readDraft<T>(key: string): T | null {
@@ -79,7 +79,7 @@ export function useVideoPhoto(slug: string, user: Ref<string | null>, access: Re
     }
     catch { notice.value = 'If sign-in opens a new page, please select your photo again.' }
   }
-  async function restore(owner: string | null, previous?: string | null) {
+  async function restore(owner: string | null, previous?: string | null, order?: string) {
     const local = !previous && selected.value?.file ? selected.value : null
     const retainedUrl = local ? restoredUrl : undefined
     if (local) restoredUrl = undefined
@@ -101,7 +101,16 @@ export function useVideoPhoto(slug: string, user: Ref<string | null>, access: Re
       forgetGuest()
       return
     }
-    if (draft) {
+    const returned = order ? await readCheckoutPhoto(owner, slug, order).catch(() => undefined) : undefined
+    if (version !== revision) return
+    const live = returned && returned.expires > Date.now() ? returned : null
+    if (live && 'photo' in live) {
+      selectRestored(live.photo)
+      // The opener can independently discard its own checkout draft.
+      writeDraft(assetKey(owner), { returnOrder: order })
+      return
+    }
+    if (draft && !live) {
       writeDraft(guestKey, null)
       const photo = draft.expires > Date.now() && (!draft.owner || draft.owner === owner)
         ? await takeLoginPhoto(draft.key).catch(() => null) : null
@@ -113,7 +122,15 @@ export function useVideoPhoto(slug: string, user: Ref<string | null>, access: Re
       }
       notice.value = 'Please select your photo again to continue.'
     }
-    const saved = readDraft<Omit<SelectedInputImage, 'file' | 'previewUrl'> & { photoKey?: string }>(assetKey(owner))
+    const saved: (Omit<SelectedInputImage, 'file' | 'previewUrl'> & { photoKey?: string, returnOrder?: string }) | null =
+      live && 'asset' in live ? live.asset : readDraft(assetKey(owner))
+    if (!order && saved?.returnOrder) {
+      const draft = await readCheckoutPhoto(owner, slug, saved.returnOrder).catch(() => null)
+      if (version !== revision) return
+      if (draft && 'photo' in draft && draft.expires > Date.now()) selectRestored(draft.photo)
+      else notice.value = 'Your photo draft expired. Please select a photo to continue.'
+      return
+    }
     if (saved?.photoKey?.startsWith(`checkout:${owner}:${slug}:`)) {
       const photo = await readLoginPhoto(saved.photoKey).catch(() => null)
       if (version !== revision) return
@@ -127,6 +144,7 @@ export function useVideoPhoto(slug: string, user: Ref<string | null>, access: Re
     try {
       await $fetch(url, { method: 'HEAD', retry: 0, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) })
       if (version !== revision) return
+      writeDraft(assetKey(owner), saved)
       selected.value = { ...saved, previewUrl: url }
       assetId.value = saved.id
       uploadState.value = 'ready'

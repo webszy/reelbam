@@ -172,7 +172,7 @@ export async function ensureImmutableOrderCreditGrant(
   })
 }
 
-async function readFulfillment(
+export async function readFulfillment(
   database: Database,
   expected: {
     readonly grant: ImmutableGrantExpectation

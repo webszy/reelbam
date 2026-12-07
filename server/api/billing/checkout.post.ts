@@ -6,7 +6,7 @@ import {
 } from '../../services/billing-checkout'
 import { ensureLocalUser } from '../../services/users'
 import { checkoutOrigin, stripeProvider } from '../../utils/zBilling/providers/stripe'
-import { requireSameOrigin } from '../../utils/video-access'
+import { requireSameOrigin, webVideoEnv } from '../../utils/video-access'
 import { AppError, handleCheckoutError } from '../../utils/errors'
 import { initiateCheckout } from '../../utils/zBilling/application/create-checkout'
 
@@ -31,6 +31,7 @@ export default defineEventHandler(async (event): Promise<CheckoutResponse> => {
       initiateCheckout({
         origin: checkoutOrigin(env),
         provider: stripeProvider(env),
+        generationEnv: webVideoEnv(event),
         database,
         userId: localUser.id,
         intent,

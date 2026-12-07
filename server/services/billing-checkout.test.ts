@@ -20,5 +20,8 @@ test('local mode, callback origin and Hosted Checkout URL validation', () => {
   }
   assert.throws(() => stripeProvider({ ...env, STRIPE_SECRET_KEY: 'sk_live_fixture' }))
   assert.throws(() => stripeProvider({ ...env, STRIPE_MODE: 'live', STRIPE_SECRET_KEY: 'sk_live_fixture' }))
-  for (const url of ['https://checkout.stripe.com.example.test/c/pay/a', 'https://user@checkout.stripe.com/c/pay/a', '//example.com']) assert.equal(isStripeCheckoutUrl(url), false)
+  for (const path of ['/c/pay/cs_test_a', '/g/pay/cs_test_a#details']) {
+    assert.equal(isStripeCheckoutUrl(`https://checkout.stripe.com${path}`), true)
+  }
+  for (const url of ['https://checkout.stripe.com.example.test/c/pay/a', 'https://user@checkout.stripe.com/g/pay/a', 'https://checkout.stripe.com/g/other/a', '//example.com']) assert.equal(isStripeCheckoutUrl(url), false)
 })

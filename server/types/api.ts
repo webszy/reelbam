@@ -97,6 +97,8 @@ export type CheckoutResponse
  */
 export interface BillingOrderStatusData {
   generationState?: import('../../shared/creation').TemplatePurchase['state']
+  generation?: { quantity: number, durationSeconds: number | null, taskId: string | null, compatible: boolean }
+  credits?: { purchased: number, available: number }
   fulfillment: 'pending' | 'fulfilled' | 'legacy'
   productType: 'credit_pack' | 'single_generation' | null
   templateSlug: string | null

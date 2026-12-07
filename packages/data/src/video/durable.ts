@@ -3,13 +3,13 @@ import type { InternalGenerationStatus, JsonObject, RouteSnapshot } from '@reelb
 import type { GenerationInput } from '@reelbam/video-contracts'
 import type { CreditQuoteSnapshot } from '../credits/contract.ts'
 import type { Database } from '../client.ts'
-import { generationEntitlements } from '../schema/billing.ts'
+import { generationEntitlements, generationPurchaseRefunds } from '../schema/billing.ts'
 import { videoAssets, videoAttempts, videoGenerations, videoOutbox, videoProviderCosts } from '../schema/video.ts'
 import { commitVideoBatch, type VideoBatchResult } from './batch.ts'
 import { messagePayload, submitKey, VIDEO_STEP_ID, videoMessage, type VideoOutboxEventType } from './protocol.ts'
 import { readGeneration, readOutbox, secondsOf } from './rows.ts'
 import { transitionGeneration, type GenerationEvent } from '@reelbam/video-core/state-machine'
-import { availableImage, bookingAllowed, type GenerationBooking } from './admission.ts'
+import { availableImage, bookingAllowed, paidGenerationTerms, type GenerationBooking } from './admission.ts'
 
 export interface Lease {
   readonly owner: string
@@ -192,27 +192,13 @@ export function generationInsert(database: Database, row: NewGenerationRow) {
 function entitlementAllows(row: NewGenerationRow, orderId: string) {
   const input = row.route.input
   if (!row.booking || input.mode !== 'image-to-video' || row.quote.creditAmount !== 0) return sql`0`
-  const parameters = JSON.stringify(input.parameters)
-  const scope = sql`json_extract(o.product_snapshot, '$.generation')`
-  const original = sql`json_extract(${scope}, '$.normalizedInputs.imageAssetId')`
+  const original = sql`json_extract(o.product_snapshot, '$.generation.normalizedInputs.imageAssetId')`
   return sql`exists (select 1 from generation_entitlements e join billing_orders o on o.id = e.order_id
     where e.order_id = ${orderId} and o.user_id = ${row.userId} and o.provider = 'stripe'
-      and o.status = 'paid' and o.paid_at is not null and o.fulfilled_at is not null
-      and o.provider_paid_amount = o.amount and o.provider_order_id is not null and o.provider_checkout_id is not null
-      and e.consumed_generation_id is null and e.template_id = ${row.booking.templateId}
-      and json_extract(o.product_snapshot, '$.productType') = 'single_generation'
-      and json_extract(${scope}, '$.successfulGenerations') = 1
-      and json_extract(${scope}, '$.templateId') = e.template_id
-      and json_extract(${scope}, '$.templateVersion') = ${row.booking.templateVersion}
-      and json_extract(${scope}, '$.modelId') = ${input.modelId}
-      and coalesce(json_extract(${scope}, '$.providerModelId'), ${row.route.providerModelId}) = ${row.route.providerModelId}
-      and coalesce(json_extract(${scope}, '$.providerModelRevision'), ${row.route.revision}) = ${row.route.revision}
-      and json_extract(${scope}, '$.generationMode') = ${input.mode}
-      and json_type(${scope}, '$.resolvedParameters') = 'object'
-      and not exists (select key,type,value from json_each(${scope}, '$.resolvedParameters')
-        except select key,type,value from json_each(${parameters}))
-      and not exists (select key,type,value from json_each(${parameters})
-        except select key,type,value from json_each(${scope}, '$.resolvedParameters'))
+      and e.consumed_generation_id is null and ${paidGenerationTerms({
+        templateId: row.booking.templateId, templateVersion: row.booking.templateVersion, modelId: input.modelId,
+        providerModelId: row.route.providerModelId, revision: row.route.revision, mode: input.mode, parameters: input.parameters,
+      })}
       and (${original} is null or ${original} = ${input.imageAssetId}
         or not exists (select 1 from video_assets where id = ${original} and user_id = o.user_id and status = 'available'
           and (expires_at is null or expires_at > ${secondsOf(row.now)}))
@@ -784,6 +770,9 @@ export async function insertOutputAndSucceed(
     database.update(generationEntitlements).set({ consumedGenerationId: input.generationId })
       .where(sql`${generationEntitlements.orderId} = (select entitlement_order_id from video_generations
         where id = ${input.generationId} and user_id = ${input.userId} and status = 'succeeded')`),
+    database.update(generationPurchaseRefunds).set({ usedGenerationId: input.generationId, updatedAt: input.now })
+      .where(sql`${generationPurchaseRefunds.orderId} = (select order_id from generation_entitlements
+        where consumed_generation_id = ${input.generationId})`),
     database.update(videoAttempts).set({
       recoveryMetadata: sql`json_remove(${videoAttempts.recoveryMetadata}, '$.remoteOutput')`,
       leaseOwner: null, leaseToken: null, leaseUntil: null, updatedAt: input.now,

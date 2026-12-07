@@ -1,3 +1,6 @@
+import type { Database } from '@reelbam/data/client'
+import { hasBudget } from '@reelbam/data/video/admission'
+import { estimateCost } from '@reelbam/video-core/pricing'
 import { authorizedTester, generationBudget, type TestGenerationSettings } from '@reelbam/video-core/test-access'
 import { getPrivateTemplateConfig } from '../../templates/private.ts'
 import { getTemplateBySlug } from '../../../shared/templates.ts'
@@ -8,9 +11,17 @@ import type { VideoQueueSender } from '@reelbam/data/video/protocol'
 
 export interface WebVideoEnv extends TestGenerationSettings {
   APP_ENVIRONMENT?: string
+  APP_URL?: string
+  STRIPE_MODE?: string
   VIDEO_BUCKET?: VideoObjectBinding
   VIDEO_QUEUE?: VideoQueueSender
   VIDEO_ENGINE?: { fetch(input: Request | string, init?: RequestInit): Promise<Response> }
+}
+
+export function localCheckoutOnly(env: WebVideoEnv) {
+  if (env.APP_ENVIRONMENT !== 'development' || env.STRIPE_MODE !== 'test' || env.ENABLE_REAL_VIDEO_GENERATION === 'true') return false
+  const url = URL.parse(env.APP_URL ?? '')
+  return !!url && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
 }
 
 // Only the loopback Wrangler entry attaches this per-request symbol to bindings.
@@ -37,4 +48,14 @@ export async function readyInputLimit(env: WebVideoEnv, userId: string, slug: st
     return Number.isSafeInteger(maxBytes) && maxBytes > 0 ? maxBytes : null
   }
   catch { return null }
+}
+
+export async function templateCapacity(db: Database, env: WebVideoEnv, owner: string, slug: string) {
+  const template = getTemplateBySlug(slug)
+  const config = getPrivateTemplateConfig(slug)
+  const execution = config && generationCatalog(env).models.providerModel(config.providerModelId)?.execution
+  if (!template || !config || !execution || !await readyInputLimit(env, owner, slug)) return { execution, reason: 'model_unavailable' } as const
+  const duration = config.defaultParameters.durationSeconds ?? execution.generationDefaults?.durationSeconds ?? template.generationOptions.duration
+  const allowed = await hasBudget(db, { budget: generationBudget(env), estimatedCostMicros: estimateCost(execution.costRule, duration) }, new Date())
+  return { execution, reason: allowed ? null : 'test_limit' } as const
 }

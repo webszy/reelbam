@@ -318,22 +318,16 @@ onBeforeUnmount(() => { selectionVersion++; revokeAllUrls() })
           >
             Retry
           </button>
-          <button
-            type="button"
-            class="file-btn"
-            :disabled="disabled"
-            @click="openFileDialog"
-          >
-            Replace
-          </button>
-          <button
-            type="button"
-            class="file-btn is-ghost"
-            :disabled="disabled"
-            @click="onRemove"
-          >
-            Remove
-          </button>
+          <UTooltip text="Replace" :disabled="disabled" disable-hoverable-content>
+            <button type="button" class="file-btn file-icon-btn" aria-label="Replace" :disabled="disabled" @click="openFileDialog">
+              <UIcon name="i-lucide-arrow-left-right" class="size-4" aria-hidden="true" />
+            </button>
+          </UTooltip>
+          <UTooltip text="Remove" :disabled="disabled" disable-hoverable-content>
+            <button type="button" class="file-btn file-icon-btn is-ghost" aria-label="Remove" :disabled="disabled" @click="onRemove">
+              <UIcon name="i-lucide-trash-2" class="size-4" aria-hidden="true" />
+            </button>
+          </UTooltip>
         </div>
       </div>
     </div>
@@ -748,6 +742,15 @@ onBeforeUnmount(() => { selectionVersion++; revokeAllUrls() })
 }
 .file-btn:hover:not(:disabled) {
   border-color: rgb(245 243 237 / 36%);
+}
+.file-icon-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+.file-icon-btn:focus-visible {
+  outline: 2px solid var(--brand-accent, #f86a24);
+  outline-offset: 2px;
 }
 .file-btn.is-accent {
   border-color: var(--brand-accent, #f86a24);

@@ -425,6 +425,7 @@ export const billingOrders = sqliteTable(
     }).notNull(),
     providerCheckoutId: text('provider_checkout_id'),
     fulfilledAt: integer('fulfilled_at', { mode: 'timestamp' }),
+    checkoutCompletedAt: integer('checkout_completed_at', { mode: 'timestamp' }),
     checkoutExpiresAt: integer('checkout_expires_at', { mode: 'timestamp' }),
     providerCheckoutUrl: text('provider_checkout_url'),
     providerOrderId: text('provider_order_id'),
@@ -500,6 +501,20 @@ export const generationEntitlements = sqliteTable('generation_entitlements', {
   consumedGenerationId: text('consumed_generation_id').unique(),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
 })
+
+// One cash refund summary per single-use order. A non-null usedGenerationId records
+// a refunded consumption, including a task that finished after the refund arrived.
+export const generationPurchaseRefunds = sqliteTable('generation_purchase_refunds', {
+  orderId: text('order_id').primaryKey().references(() => billingOrders.id),
+  chargeId: text('charge_id').notNull().unique(),
+  refundedAmount: integer('refunded_amount').notNull(),
+  chargeAmount: integer('charge_amount').notNull(),
+  currency: text('currency').notNull(),
+  usedGenerationId: text('used_generation_id').unique(),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
+}, table => [
+  check('generation_refund_amount_check', sql`${table.refundedAmount} > 0 and ${table.refundedAmount} <= ${table.chargeAmount}`),
+])
 
 export const billingRefunds = sqliteTable(
   'billing_refunds',

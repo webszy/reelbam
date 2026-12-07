@@ -6,13 +6,13 @@ const durationDays = listCreditPacks()[0]?.validityDays ?? 365
 const promises = [
   {
     icon: 'i-lucide-ticket',
-    title: 'Pay once. Create anytime.',
+    title: 'One-time purchase.',
     body: 'One-time credit packs with no recurring charges.',
   },
   {
     icon: 'i-lucide-layers',
-    title: 'One balance. All templates.',
-    body: 'Use your credits across all published video templates.',
+    title: 'One account balance.',
+    body: 'Purchased credits appear in your account after payment is confirmed.',
   },
   {
     icon: 'i-lucide-scan-eye',
@@ -31,7 +31,7 @@ const promises = [
   <section class="pack-promise" aria-labelledby="pack-promise-title">
     <div class="promise-intro">
       <p class="promise-kicker">Included with every pack</p>
-      <h2 id="pack-promise-title">Every pack. <em>Full creative freedom.</em></h2>
+      <h2 id="pack-promise-title">What comes <em>with every pack.</em></h2>
     </div>
 
     <ol class="promise-grid">

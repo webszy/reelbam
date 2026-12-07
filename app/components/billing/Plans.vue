@@ -27,10 +27,7 @@ const packs = listCreditPacks().map((pack, index) => {
     price: formatProductPrice(pack),
     unitPrice: unitPrice(pack.amount, pack.credits, pack.currency),
     benefits: [
-      'Access to all published video templates',
-      'Access to all available AI models',
-      'Flexible credit usage',
-      'Download generated videos',
+      'Credits added to your ReelBam account',
       'Credits restored for technical failures',
       `Valid for ${pack.validityDays} days`,
       'No automatic renewal',
@@ -39,7 +36,7 @@ const packs = listCreditPacks().map((pack, index) => {
 })
 
 function describePack(pack: typeof packs[number]) {
-  const details = `${pack.priceCode}-name ${pack.priceCode}-price`
+  const details = `${pack.priceCode}-name ${pack.priceCode}-price pricing-beta-access`
   if (purchasesUnavailable.value) return `${details} pricing-availability`
   return purchasable.value.has(pack.productKey) ? details : `${details} ${pack.priceCode}-unavailable`
 }
@@ -51,8 +48,8 @@ function describePack(pack: typeof packs[number]) {
       <h2 id="credit-packs-title">Credit packs</h2>
       <span class="packs-rule" aria-hidden="true" />
       <p v-if="purchasesUnavailable" id="pricing-availability" class="packs-status">Purchases unavailable</p>
-      <p v-else class="packs-lede">Same full access in every pack.</p>
     </div>
+    <p id="pricing-beta-access" class="packs-lede">Video generation is currently limited to approved testers. Credits expire {{ packs[0]?.validityDays }} days after payment, including during the beta.</p>
 
     <div class="pack-grid">
       <article
@@ -129,7 +126,7 @@ function describePack(pack: typeof packs[number]) {
 .packs-heading h2 { flex: none; margin: 0; color: #d8d5d4; font: 550 11px/1.4 var(--pricing-sans); letter-spacing: .16em; text-transform: uppercase; }
 .packs-rule { flex: 1; height: 1px; background: #ffffff24; }
 .packs-heading p { flex: none; color: #aca8ac; font-size: 12px; line-height: 1.4; }
-.packs-lede { font-family: var(--pricing-serif); font-style: italic; font-size: 14px !important; color: #c9c4c2 !important; }
+.packs-lede { margin: 0 0 16px; color: #d8d5d4; font: 400 14px/1.5 var(--pricing-sans); }
 
 .pack-grid {
   display: grid;

@@ -47,6 +47,6 @@ export default defineNuxtConfig({
     },
   },
   typescript: { strict: true, typeCheck: true },
-  icon: { clientBundle: { icons: ['lucide:film', 'lucide:play', 'lucide:download'] } },
+  icon: { clientBundle: { icons: ['lucide:film', 'lucide:play', 'lucide:download', 'lucide:arrow-left-right', 'lucide:trash-2'] } },
   ui: { fonts: false, colorMode: false },
 })

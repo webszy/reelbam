@@ -4,10 +4,11 @@ import { createHash } from 'node:crypto'
 import { crc32 } from 'node:zlib'
 import test from 'node:test'
 import { eq } from 'drizzle-orm'
-import { billingOrders, generationEntitlements } from '../src/schema/billing.ts'
+import { billingOrders, generationEntitlements, generationPurchaseRefunds } from '../src/schema/billing.ts'
 import { insertCatalog, insertGrant, insertGrantTransaction, insertUser, openLedgerDatabase } from './ledger-harness.ts'
 import { getAvailableCredits } from '../src/credits/spendable.ts'
 import { submitTemplate } from '../../../server/services/video/submit-template.ts'
+import { findTemplatePurchase } from '../../../server/services/billing/template-purchase.ts'
 import { DEMO_TEMPLATES } from '../../../shared/templates.ts'
 import { createGeneration } from '../../../server/services/video/create-generation.ts'
 import { resolvePublicTemplateGeneration, type ServerTemplateCatalog } from '../../../server/templates/engine.ts'
@@ -829,55 +830,71 @@ test('uncertain dispatch requires positive absence evidence before a single ledg
   assert.equal(w.payloads.length, 1)
 })
 
-test('one paid order survives a failed attempt, then settles once after its replacement output is saved', async (t) => {
-  const responses: Response[] = []
-  const w = await world(t, responses)
-  const cmd = w.command('alpha', 'first-tab', w.images[0]!, 1_000_000, 4)
-  const product = await insertCatalog(w.db, now)
-  const orderId = crypto.randomUUID()
-  const snapshot = cmd.template.routeSnapshot
-  await w.db.insert(billingOrders).values({ ...product, id: orderId, userId: 'alpha', status: 'paid', provider: 'stripe',
-    amount: 199, providerPaidAmount: 199, currency: 'USD', providerOrderId: 'pi_fixture', providerCheckoutId: 'cs_test_fixture',
-    priceCodeSnapshot: 'single', productNameSnapshot: 'Single generation', entitlementSnapshot: [],
-    productSnapshot: { productKey: 'generation_199', providerProductId: 'product_fixture', productType: 'single_generation',
-      templateSlug: cmd.template.templateSlug, generation: { successfulGenerations: 1, modelId: snapshot.model.id,
-        templateId: cmd.template.templateId, templateVersion: cmd.template.templateVersion,
-        generationMode: snapshot.input.mode, normalizedInputs: {}, resolvedParameters: snapshot.input.parameters } },
-    createdAt: now, updatedAt: now, fulfilledAt: now, paidAt: now })
-  await w.db.insert(generationEntitlements).values({ orderId, templateId: cmd.template.templateId, createdAt: now })
-  assert.equal((await listCreations(w.db, 'alpha')).hasHistory, false)
-  const book = (idempotencyKey: string) => createGeneration(w.db, { ...cmd, idempotencyKey,
-    funding: { fundingSource: 'generate_once', entitlementId: orderId }, quote: { ...cmd.quote, creditAmount: 0 } }, w)
-  const concurrent = await Promise.all([book('tab-a'), book('tab-b')])
-  const first = concurrent.find(outcome => outcome.ok)
-  assert.ok(first?.ok)
-  assert.equal(concurrent.filter(outcome => outcome.ok).length, 1)
-  const payload = (await readInflightOutbox(w.db, first.generationId, 'start_submission'))!.payload
-  const blocked = { ...w.deps, async authorizeInput() { return null } }
-  await handleVideoMessage(blocked, payload, 'queue'); await handleVideoMessage(blocked, payload, 'queue')
-  assert.equal((await readGeneration(w.db, first.generationId))?.status, 'failed')
-  assert.equal(w.calls.length, 0)
-  const second = await book('explicit-retry')
-  assert.ok(second.ok && second.generationId !== first.generationId)
-  const base = 'https://queue.fal.run/fal-ai/kling-video/requests/job'
-  responses.push(Response.json({ request_id: 'job', status_url: `${base}/status`, response_url: base }),
-    Response.json({ request_id: 'job', status: 'COMPLETED' }), Response.json({ video: { url: 'https://v3b.fal.media/files/video.mp4' } }))
-  const { MOCK_FIXTURE_SHA256: contentHash, MOCK_FIXTURE_BYTES: bytes } = await import('../../../workers/video-worker/src/fixture.ts')
-  const deps: VideoEngineDeps = { ...w.deps, store: { ...w.deps.store, async persistRemote() {
-    return { byteSize: bytes.length, contentHash, recovered: false, downloadDurationMs: 1, storageDurationMs: 1 }
-  } } }
-  for (const phase of ['start_submission', 'poll_status', 'store_output'] as const) {
-    const event = (await readInflightOutbox(w.db, second.generationId, phase))!.payload
-    await handleVideoMessage(deps, event, 'queue'); await handleVideoMessage(deps, event, 'queue')
-  }
-  assert.equal((await readGeneration(w.db, second.generationId))?.status, 'succeeded')
-  assert.equal((await w.db.select().from(generationEntitlements))[0]?.consumedGenerationId, second.generationId)
-  const entries = (await listCreations(w.db, 'alpha', undefined, w.env.VIDEO_BUCKET)).items
-  assert.equal(entries.length, 2)
-  assert.ok(entries.every(item => item.fundingSource === 'generate_once'))
-  assert.equal(entries.find(item => item.id === first.generationId)?.restoredCredits, 0)
-  assert.equal(entries.find(item => item.id === second.generationId)?.status, 'succeeded')
-  assert.equal((await book('third-tab')).ok, false)
-  assert.equal(w.payloads.length, 1)
-  assert.equal(await getAvailableCredits(w.db, 'alpha', now), 100)
-})
+for (const refundDuringRetry of [false, true]) {
+  test(`failed template generation can be retried once; refund during replacement: ${refundDuringRetry}`, async (t) => {
+    const responses: Response[] = []
+    const w = await world(t, responses)
+    const cmd = w.command('alpha', 'first-tab', w.images[0]!, 1_000_000, 4)
+    const product = await insertCatalog(w.db, now)
+    const orderId = crypto.randomUUID()
+    const snapshot = cmd.template.routeSnapshot
+    await w.db.insert(billingOrders).values({ ...product, id: orderId, userId: 'alpha', status: 'paid', provider: 'stripe',
+      amount: 199, providerPaidAmount: 199, currency: 'USD', providerOrderId: 'pi_fixture', providerCheckoutId: 'cs_test_fixture',
+      priceCodeSnapshot: 'single', productNameSnapshot: 'Single generation', entitlementSnapshot: [],
+      productSnapshot: { productKey: 'generation_199', providerProductId: 'product_fixture', productType: 'single_generation',
+        templateSlug: cmd.template.templateSlug, generation: { successfulGenerations: 1, modelId: snapshot.model.id,
+          templateId: cmd.template.templateId, templateVersion: cmd.template.templateVersion,
+          generationMode: snapshot.input.mode, normalizedInputs: {}, resolvedParameters: snapshot.input.parameters } },
+      createdAt: now, updatedAt: now, fulfilledAt: now, paidAt: now })
+    await w.db.insert(generationEntitlements).values({ orderId, templateId: cmd.template.templateId, createdAt: now })
+    assert.equal((await listCreations(w.db, 'alpha')).hasHistory, false)
+    const book = (idempotencyKey: string) => createGeneration(w.db, { ...cmd, idempotencyKey,
+      funding: { fundingSource: 'generate_once', entitlementId: orderId }, quote: { ...cmd.quote, creditAmount: 0 } }, w)
+    const concurrent = await Promise.all([book('tab-a'), book('tab-b')])
+    const first = concurrent.find(outcome => outcome.ok)
+    assert.ok(first?.ok)
+    assert.equal(concurrent.filter(outcome => outcome.ok).length, 1)
+    const payload = (await readInflightOutbox(w.db, first.generationId, 'start_submission'))!.payload
+    const blocked = { ...w.deps, async authorizeInput() { return null } }
+    await handleVideoMessage(blocked, payload, 'queue'); await handleVideoMessage(blocked, payload, 'queue')
+    assert.equal((await readGeneration(w.db, first.generationId))?.status, 'failed')
+    assert.equal(w.calls.length, 0)
+    const restored = await findTemplatePurchase(w.db, 'alpha', cmd.template.templateSlug)
+    assert.equal(restored?.orderId, orderId)
+    assert.equal(restored.state, 'available')
+    assert.equal(restored.failedAttempts, 1)
+    assert.equal(await findTemplatePurchase(w.db, 'beta', cmd.template.templateSlug), null)
+    assert.equal(await findTemplatePurchase(w.db, 'alpha', 'other-template'), null)
+    const second = await book('explicit-retry')
+    assert.ok(second.ok && second.generationId !== first.generationId)
+    if (refundDuringRetry) {
+      await w.db.batch([
+        w.db.update(billingOrders).set({ status: 'refunded' }).where(eq(billingOrders.id, orderId)),
+        w.db.insert(generationPurchaseRefunds).values({ orderId, chargeId: 'ch_refund', refundedAmount: 199,
+          chargeAmount: 199, currency: 'USD', updatedAt: now }),
+      ])
+    }
+    const base = 'https://queue.fal.run/fal-ai/kling-video/requests/job'
+    responses.push(Response.json({ request_id: 'job', status_url: `${base}/status`, response_url: base }),
+      Response.json({ request_id: 'job', status: 'COMPLETED' }), Response.json({ video: { url: 'https://v3b.fal.media/files/video.mp4' } }))
+    const { MOCK_FIXTURE_SHA256: contentHash, MOCK_FIXTURE_BYTES: bytes } = await import('../../../workers/video-worker/src/fixture.ts')
+    const deps: VideoEngineDeps = { ...w.deps, store: { ...w.deps.store, async persistRemote() {
+      return { byteSize: bytes.length, contentHash, recovered: false, downloadDurationMs: 1, storageDurationMs: 1 }
+    } } }
+    for (const phase of ['start_submission', 'poll_status', 'store_output'] as const) {
+      const event = (await readInflightOutbox(w.db, second.generationId, phase))!.payload
+      await handleVideoMessage(deps, event, 'queue'); await handleVideoMessage(deps, event, 'queue')
+    }
+    assert.equal((await readGeneration(w.db, second.generationId))?.status, 'succeeded')
+    assert.equal((await w.db.select().from(generationEntitlements))[0]?.consumedGenerationId, second.generationId)
+    const entries = (await listCreations(w.db, 'alpha', undefined, w.env.VIDEO_BUCKET)).items
+    assert.equal(entries.length, 2)
+    assert.ok(entries.every(item => item.fundingSource === 'generate_once'))
+    assert.equal(entries.find(item => item.id === first.generationId)?.restoredCredits, 0)
+    assert.equal(entries.find(item => item.id === second.generationId)?.status, 'succeeded')
+    assert.equal((await book('third-tab')).ok, false)
+    assert.equal(w.payloads.length, 1)
+    assert.equal(await getAvailableCredits(w.db, 'alpha', now), 100)
+    if (refundDuringRetry) assert.equal((await w.db.select().from(generationPurchaseRefunds))[0]?.usedGenerationId, second.generationId)
+  })
+}

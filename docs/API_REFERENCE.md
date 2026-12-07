@@ -12,10 +12,10 @@ Clerk 中间件验证 session token，服务端按 `users.clerk_user_id` 唯一�
 | `GET /api/cards` | 公开，返回 `{cards}` 精选展示卡。保留原有目录合同。 |
 | `GET /api/billing/credit-packs` | 公开，返回 `{purchasable:[Credits 商品键],templates:[可购买的模板 slug]}`。支付关闭时为空数组。 |
 | `POST /api/billing/checkout` | 登录且支付开启。充值传 `{productKey}` 或 `{priceCode}`，同时提供时须匹配。充值从模板返回时可传 `{productKey,returnTemplateSlug}`，slug 须已发布。单次购买传 `{templateSlug,imageAssetId?}`，给出图片时验证当前账户拥有有效上传。额外字段返回 400，`Idempotency-Key` 为 1–128 个可见 ASCII 字符。返回 `{success:true,data:{orderId,checkoutUrl}}`。订单、商品/价格映射、同键重放和服务端支付开关在创建服务校验。 |
-| `GET /api/billing/orders/{id}` | 登录，返回自己的 `orderId`、`status`、`fulfillment`、`productType` 和 `templateSlug`。已发放的单次订单还可返回 `generationState`。格式错误、非所有者或不存在均为 404 `ORDER_NOT_FOUND`。 |
+| `GET /api/billing/orders/{id}` | 登录，返回自己的 `orderId`、`status`、`fulfillment`、`productType` 和 `templateSlug`。单次订单提供 `generationState`。已履约的单次订单还提供 `generation.{quantity,durationSeconds,taskId,compatible}`。已履约充值核对该订单的 grant 和原始 grant 流水后返回 `credits.{purchased,available}`，分别为实际入账数量和查询时的可花余额。缺少核对证据时省略相应摘要。格式错误、非所有者或不存在均为 404 `ORDER_NOT_FOUND`。 |
 | `GET /api/billing/summary` | 登录，按所有者读取下次积分到期与最近有效的已付充值包。 |
 | `GET /api/billing/history` | 登录，无参数取最近付款和积分活动各最多 5 条。`kind=payments` 或 `credit-activity` 搭配 `page` 阅读单类分页，每页 20。无效查询为 400 `INVALID_HISTORY_QUERY`。 |
-| `POST /api/webhooks/stripe` | 原始 body 和 `Stripe-Signature` 验签。处理 `checkout.session.completed` 和 `checkout.session.expired`。成功返回 `{received:true}`。无效签名或环境不匹配 400，配置缺失 503，订单核对或履约失败 409。 |
+| `POST /api/webhooks/stripe` | 原始 body 和 `Stripe-Signature` 验签。处理 `checkout.session.completed`、`checkout.session.expired`、`checkout.session.async_payment_succeeded` 和 `checkout.session.async_payment_failed`。单次生成还处理 `charge.refunded`、`refund.created` 和 `refund.updated`，按 Stripe 已成功退款的累计金额撤销权益。确认已付款后按订单快照发放权益。成功返回 `{received:true}`。无效签名或环境不匹配 400，配置缺失 503，订单核对或履约失败 409。 |
 
 账单接口沿用各自的业务错误码和响应合同。用户/订单/账单响应带 `no-store`。Stripe 回调只按本地订单快照发放和核对，订单详情与账单均限制所有者。[账单 DTO](../server/types/api.ts) · [HTTP 错误映射](../server/utils/errors.ts) · [账单服务](../server/services/billing)
 
@@ -25,7 +25,7 @@ Web 从内部就绪响应 `x-reelbam-input-max-bytes` 获得当前传输上限�
 
 | 方法与路径 | 访问及合同 |
 | --- | --- |
-| `GET /api/video/access?template={slug}` | 访客可读，返回 `tester, uploadAllowed, enabled, creditCost, quoteTag, testCredits, reason`。访客和未授权用户获得关闭状态。已登录用户可得到本模板自己的 `purchase` 和待确认充值 `topUp`，可选 `order` 查询参数指定返回时要查看的订单。`availableCredits` 为测试账户的可花余额，`testCredits` 为旧测试促销额度。模型就绪与预算检查优先于余额，因此单次权益可在余额不足时确认。报价按请求使用 `private, no-store`。 |
+| `GET /api/video/access?template={slug}` | 访客可读，返回 `tester, uploadAllowed, enabled, creditCost, quoteTag, testCredits, reason`。访客和未授权用户获得关闭状态。本地开发环境使用 loopback APP_URL、Stripe 测试模式且真实生成关闭时，已登录用户会收到 `checkoutOnly: true`，可以购买一次权益。付款完成后保留一次可用次数，生成仍关闭。已登录用户可得到本模板自己的 `purchase` 和待确认充值 `topUp`，可选 `order` 和 `image` 只在同级候选内优先选择订单和已上传素材。弹框精确查单使用 `GET /api/billing/orders/{id}`。`availableCredits` 为测试账户的可花余额，`testCredits` 为旧测试促销额度。模型就绪与预算检查优先于余额，因此单次权益可在余额不足时确认。报价按请求使用 `private, no-store`。 |
 | `POST /api/video/assets?template={slug}` | 登录且有测试上传权限。原始图片字节，`Content-Type` 与实际内容一致。当前支持静态 JPEG、PNG、WebP，平台上限 10 MiB，本地 Base64 传输默认最多 5 MiB，可调低。字节和尺寸取当前有效限制的交集。成功 `{assetId}`。过大 413，媒体格式错误 415，尺寸不符 422，存储异常 503。 |
 | `GET /api/video/assets/{id}`、`HEAD` | 登录。本人的有效输入图可预览。成功任务的本人成片提供私有 MP4。`?download=1` 返回附件文件名。跨账户、不存在或完整性不符返回 404。存储故障可返回 503。 |
 | `DELETE /api/video/assets/{id}` | 登录，同源，仅可撤销自己的空闲输入。204 成功，404 未找到，409 仍被任务使用，503 暂时无法清理。 |
@@ -36,6 +36,10 @@ Web 从内部就绪响应 `x-reelbam-input-max-bytes` 获得当前传输上限�
 | `GET /api/video/input/{img_id}`、`HEAD` | Video Worker 供上游读取的短期签名入口。参数 `task,exp,sig` 必须匹配 HTTPS origin、图片、任务、HMAC、所有权、允许状态及有效期。成功返回私有图片。无效签名、过期或目标不符 404。该完整 URL 只传给授权上游。 |
 
 正式模板使用 `templateSlug=christmas-snow-effect` 请求报价、上传一张图片并创建任务。公开页面、`/api/cards` 和 `/sitemap.xml` 可在生成关闭时访问。
+
+### 模板单次生成权益
+
+模板访问接口在已验证的账户和受支持模板下显式返回 `purchase: null` 或订单摘要。摘要的 `paymentStatus` 取自订单，`state` 包括 pending、confirming、available、reserved、consumed（精确查单）和 unavailable。`taskId` 与 `taskStatus` 指向关联任务。`availableCount` 为该账户和模板下已发放、授权范围匹配、未占用且未消费的总次数。普通读取优先返回在途任务，其次是可用权益、待履约及待确认订单。缺少 slug 的历史单次订单按冻结的模板 ID 归属。待付款的单次和模板充值订单仅在服务端确认原 Stripe Session 开放、未付、有效且链接匹配后提供 `resumeKey`。确认 Session 已完成或过期时更新本地 Checkout 状态，付款及发放证据仍由 Webhook 写入。
 
 ### 历史作品投影
 

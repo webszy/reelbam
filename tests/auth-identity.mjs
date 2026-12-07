@@ -32,6 +32,7 @@ test('Clerk session middleware, profile upsert, ledger, orders and historical cr
   })
   let email = 'before@example.test'
   const blocked = []
+  const managedAmounts = { amount_subtotal: 499, managed_payments: { enabled: true }, total_details: { amount_tax: 0, amount_shipping: 0, amount_discount: 0 } }
   let stripeOrder
   web.outboundService = async request => {
     const url = new URL(request.url)
@@ -46,7 +47,7 @@ test('Clerk session middleware, profile upsert, ledger, orders and historical cr
       if (url.pathname === '/v1/checkout/sessions' && request.method === 'POST') {
         stripeOrder = new URLSearchParams(await request.text()).get('client_reference_id')
         return Response.json({ id: `cs_test_${stripeOrder}`, url: `https://checkout.stripe.com/c/pay/${stripeOrder}`, mode: 'payment', status: 'open',
-          amount_total: 499, currency: 'usd', livemode: false, client_reference_id: stripeOrder, expires_at: Math.floor(Date.now() / 1000) + 86400 })
+          ...managedAmounts, amount_total: 499, currency: 'usd', livemode: false, client_reference_id: stripeOrder, expires_at: Math.floor(Date.now() / 1000) + 86400 })
       }
       if (url.pathname === `/v1/checkout/sessions/cs_test_${stripeOrder}/line_items`) return Response.json({ has_more: false, data: [{ quantity: 1, price: { id: 'price_fixture', product: 'prod_fixture' } }] })
     }
@@ -137,6 +138,10 @@ test('Clerk session middleware, profile upsert, ledger, orders and historical cr
   await binding.prepare("UPDATE billing_prices SET provider_price_id='price_fixture', active=1 WHERE code='stripe_credit_pack_50_usd'").run()
   const available = await json('/api/billing/credit-packs', null)
   assert.ok(available.purchasable.includes('credits_starter'))
+  const access = await json('/api/video/access?template=christmas-snow-effect', a)
+  assert.equal(access.checkoutOnly, true)
+  assert.equal(access.enabled, false)
+  assert.equal(access.uploadAllowed, false)
   const checkout = await runtime.dispatchFetch(origin + '/api/billing/checkout', { method: 'POST', headers: { origin, authorization: `Bearer ${a}`,
     'content-type': 'application/json', 'idempotency-key': 'auth-checkout' }, body: JSON.stringify({ productKey: 'credits_starter' }) })
   const result = await checkout.json()
@@ -145,13 +150,15 @@ test('Clerk session middleware, profile upsert, ledger, orders and historical cr
   const when = Math.floor(Date.now() / 1000)
   const raw = JSON.stringify({ id: 'evt_fixture_http', object: 'event', created: when, type: 'checkout.session.completed', livemode: false,
     data: { object: { id: `cs_test_${stripeOrder}`, mode: 'payment', status: 'complete', payment_status: 'paid', client_reference_id: stripeOrder, livemode: false,
-      amount_total: 499, currency: 'usd', payment_intent: 'pi_fixture_http', metadata: { order_id: stripeOrder, user_id: userId, product_key: 'credits_starter', product_type: 'credit_pack' } } } })
+      ...managedAmounts, amount_total: 499, currency: 'usd', payment_intent: 'pi_fixture_http', metadata: { order_id: stripeOrder, user_id: userId, product_key: 'credits_starter', product_type: 'credit_pack' } } } })
   const signed = `t=${when},v1=${createHmac('sha256', 'whsec_fixture_only').update(`${when}.${raw}`).digest('hex')}`
   for (const signature of ['', 'invalid', signed, signed]) {
     const response = await runtime.dispatchFetch(origin + '/api/webhooks/stripe', { method: 'POST', headers: { 'stripe-signature': signature, 'content-type': 'application/json' }, body: raw })
     assert.equal(response.status, signature === signed ? 200 : 400)
   }
-  assert.equal((await json(`/api/billing/orders/${stripeOrder}`, a)).data.fulfillment, 'fulfilled')
+  const confirmed = (await json(`/api/billing/orders/${stripeOrder}`, a)).data
+  assert.equal(confirmed.fulfillment, 'fulfilled')
+  assert.deepEqual(confirmed.credits, { purchased: 50, available: 57 })
   assert.equal((await request(`/api/billing/orders/${stripeOrder}`, b)).status, 404)
   assert.equal((await json('/api/me', a)).data.credits, 57)
   assert.equal((await json('/api/me', b)).data.credits, 0)

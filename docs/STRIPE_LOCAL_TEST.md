@@ -4,7 +4,7 @@
 
 ## 测试商品和账户
 
-在同一个 Stripe 测试环境打开 Product catalog，分别创建以下 Product。为每个 Product 添加一个启用的 USD、固定金额、一次性 Price，并记录各自的 `price_…`。在测试支付方式设置中启用 Card。Checkout 使用数量 1，并固定原币种。
+在同一个 Stripe 测试环境打开 Product catalog，分别创建以下 Product。为每个 Product 添加一个启用的 USD、固定金额、一次性 Price，并记录各自的 `price_…`。为每个 Product 设置与实际用途相符的受支持税码。Checkout 每单购买一份，Stripe 根据买家所在地展示币种、税额和可用支付方式。
 
 | 页面与商品 | 本地映射脚本的商品键 | USD | 权益 |
 | --- | --- | ---: | --- |
@@ -13,17 +13,21 @@
 | Pricing · Creator | `credits_creator` | 8.99 | 100 Credits，365 天 |
 | Pricing · Studio | `credits_studio` | 19.99 | 300 Credits，365 天 |
 
+新建订单显式设置 `managed_payments[enabled]=true`。正式收款前，在对应的 Stripe 正式账户开通 Managed Payments，并配置正式商品和 Price。[Stripe 接入指南](https://docs.stripe.com/payments/managed-payments/update-checkout)既有订单重试沿用订单快照中的参数。
+
 在同一 Clerk 开发实例准备两个可完成登录的账户 A、B。测试前分别记录 `/api/me` 中的内部账户 ID 和 Credits。Phase 8.4 已有作品属于本地访客，付款验收使用各自的 Clerk 业务账户。
 
 ## Webhook 转发和本地密钥
 
-macOS 可通过 Homebrew 安装 Stripe CLI。以下命令在本地终端运行，登录时选择上面创建商品的测试账户。保持 listener 终端运行。localhost:3001 是本站回环端口，CLI 直接转发，无需公网 Tunnel。[Stripe CLI 文档](https://docs.stripe.com/stripe-cli/use-cli)
+macOS 可通过 Homebrew 安装 Stripe CLI。以下命令在本地终端运行，登录时选择上面创建商品的测试账户。保持 listener 终端运行。下例使用双 Worker 的 3001 端口。使用 `pnpm run dev` 时，将转发地址的端口和 `APP_URL` 都改为 Nuxt 打印的端口（默认 3000）。[Stripe CLI 文档](https://docs.stripe.com/stripe-cli/use-cli)
 
 ```sh
 brew install stripe/stripe-cli/stripe
 stripe login
-stripe listen --events checkout.session.completed,checkout.session.expired --forward-to http://localhost:3001/api/webhooks/stripe
+stripe listen --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,charge.refunded,refund.created,refund.updated --forward-to http://localhost:3001/api/webhooks/stripe
 ```
+
+现有 listener 若只订阅 completed 和 expired，测试延迟到账和退款前用上面的事件列表重新启动。Dashboard 上对应环境的 Webhook 也应订阅同一组事件。
 
 在项目根目录的 `.dev.vars` 更新以下配置。保留文件中已有的 Clerk 开发凭证。`STRIPE_SECRET_KEY` 填同一环境的测试密钥，`STRIPE_WEBHOOK_SECRET` 填当前 **CLI listener** 显示的 `whsec_…`。Dashboard 注册的其他 Endpoint 使用各自的签名密钥。此 Hosted Checkout 集成使用服务端密钥，无需 publishable key。
 
@@ -65,12 +69,23 @@ pnpm video:dev --port 3001
 
 ## 手动验收
 
-1. **单次购买。** 打开 `http://localhost:3001/templates/christmas-snow-effect`，选择图片，点击橙色 Generate once，登录 A。确认仍在原模板并看到预览，再主动点击购买。核对 Checkout 金额 USD 1.99。在测试模式使用 `4242 4242 4242 4242`、未来有效期、任意有效格式 CVC 和邮编。付款后返回 `/pricing?order=…`。记下内部订单 ID，等待显示权益已就绪，返回模板。核对一条权益、零新增 Credits、零新增视频任务。未上传照片在当前账户和标签页中可恢复 15 分钟。[Stripe 测试支付](https://docs.stripe.com/testing)
-2. **Credits 到账。** A 打开 `http://localhost:3001/pricing`，购买 Starter 并完成测试付款。待 Webhook 确认，检查 Header 和 `/api/me` 均增加 50 Credits。后台应有一条对应订单的 grant 和一条 `grant` 流水。刷新结果页、重新登录再查看，余额与订单应保持一致。
+1. **单次购买。** 本机开发环境使用 loopback APP_URL、Stripe Test Mode 并关闭真实生成时，可单独测试付款。此时无需配置 fal 或启动视频 Worker。打开 `http://localhost:3001/templates/christmas-snow-effect`，选择图片，点击橙色 Generate once，登录 A。确认仍在原模板并看到预览，再主动点击购买。核对商品基价 USD 1.99 和 Stripe 展示的应付总额。在测试模式使用 `4242 4242 4242 4242`、未来有效期、任意有效格式 CVC 和邮编。新订单在付款后直接返回 `/templates/christmas-snow-effect?order=…`。等待回调发放权益。主动确认生成前，核对一条权益、零新增 Credits、零新增视频任务。未上传照片在当前浏览器中按账户、模板和订单保留 15 分钟，Checkout 的独立回跳标签页可以恢复该草稿。[Stripe 测试支付](https://docs.stripe.com/testing)
+2. **Credits 到账。** A 打开 `http://localhost:3001/pricing`，点击 Starter 的 Buy credits，在新标签页完成测试付款。原定价页应保持打开。如果浏览器拦截新标签页，在原页点击 Continue to Stripe Checkout 即可继续同一笔订单。待 Webhook 确认，检查 Header 和 `/api/me` 均增加 50 Credits。后台应有一条对应订单的 grant 和一条 `grant` 流水。刷新结果页、重新登录再查看，余额与订单应保持一致。
 3. **取消和恢复。** 分别从模板和 Pricing 打开 Checkout，使用 Checkout 返回按钮。应回到原入口并看到取消提示。订单在 Session 有效期内为 `pending`，无权限发放。使用同一账户和同一标签页再次点击相同产品，核对此前的订单及 Session ID。Checkout 超期后可显式发起新的购买意图。
 4. **拒付和过期。** 在测试 Checkout 输入 `4000 0000 0000 0002`，检查支付表单显示拒绝，订单未到账。卡片拒绝后仍可换卡重试。当未支付的 Session 过期，`checkout.session.expired` 将订单置为 `expired`。该回跳页展示本地订单状态。[Stripe 测试卡](https://docs.stripe.com/testing#declined-payments)
 5. **等待 Webhook。** 在 Checkout 尚未付款时，用下方只读查询取得内部订单 ID，在同账户的第二个标签页打开 `/pricing?order=订单ID`。应显示确认中，余额维持原值。回到 Checkout 完成测试付款，观察第二个标签页随后显示已履约。离线测试另外覆盖写入故障后重投原事件。`stripe trigger` 创建的独立模拟 Session 缺少本站订单，无法验证原订单重放。
-6. **账户隔离。** 保存 A 的结果页 URL，退出后查询 `/api/billing/orders/{A的订单ID}` 应为 401。登录 B 后应为 404。检查 B 的余额、付款历史和作品，然后切回 A 核对原订单。测试期间两端视频开关保持关闭。
+6. **账户隔离。** 保存 A 的结果页 URL，退出后查询 `/api/billing/orders/{A的订单ID}` 应为 401。登录 B 后应为 404。检查 B 的余额、付款历史和作品，然后切回 A 核对原订单。仅核对账户、历史和已购权益时可关闭两端视频开关。
+
+## 支付结果弹框手动验收
+
+本次运行时验收为 **NOT RUN**。使用离线 HTTP fixture 演练以下场景，关闭外部推理。
+
+1. 让模板回跳订单依次返回 pending、已付款待履约、已履约。确认首次查询前已出现禁用的 Confirming payment...，同一个弹框内切换内容。窄屏检查摘要、按钮和关闭入口，键盘检查焦点和 Escape。
+2. 在等待时关闭弹框，观察订单 GET 停止。重新打开模板，从 Step 02 的 Check existing order 查原订单。弹框超时后可点 Check Payment Status。让请求断网或一直等待，约 60 秒后应能手动复查；检查服务端订单状态和 Checkout 创建次数。
+3. 为原账户准备单次可用权益和照片。核对弹框展示模板封面、名称、订单次数、时长和 Paid；生成器展示原用户照片。双击 Generate Now，仅一个任务引用原订单，Credits 消费为零。模拟创建响应丢失，按原请求键恢复。模拟明确创建失败，核对错误及剩余权益。
+4. 在独立回跳标签页分别恢复已上传素材和本机文件。删除或过期原素材后选择 Upload Photo，重新选图并使用原权益。用 Maybe later 关闭后刷新，成功弹框应保持关闭，权益仍可用。对已占用和已消费订单核对查看原任务的入口。
+5. 从模板发起 Credits 充值，分别使用新回跳和历史 Pricing 回跳。模拟 paid 但缺少 grant 流水，应保持确认中。补齐流水后，核对实际充值数量和可用余额。Continue Creating 后核对同一张照片、余额刷新，以及零任务创建。
+6. 分别模拟 checkout=cancel、failed、expired、refunded、错误模板以及 A 账户订单在 B 账户打开。核对取消提示、终态文案和账户隔离。在慢请求期间退出或切换账户，确认旧响应不再改变弹框。
 
 ## 本地查询
 
@@ -84,6 +99,7 @@ rb_query "SELECT code, amount, currency, active, provider_price_id FROM billing_
 rb_query "SELECT id, user_id, status, amount, currency, provider_checkout_id, provider_order_id, paid_at, fulfilled_at FROM billing_orders WHERE provider='stripe' ORDER BY created_at DESC LIMIT 10"
 rb_query "SELECT provider_event_id, event_type, status, attempt_count, error_code FROM billing_webhook_events WHERE provider='stripe' ORDER BY updated_at DESC LIMIT 15"
 rb_query "SELECT e.order_id, o.user_id, e.template_id, e.consumed_generation_id FROM generation_entitlements e JOIN billing_orders o ON o.id=e.order_id"
+rb_query "SELECT r.order_id, o.user_id, json_extract(o.product_snapshot, '$.templateSlug') AS template, r.refunded_amount, r.used_generation_id FROM generation_purchase_refunds r JOIN billing_orders o ON o.id=r.order_id WHERE r.used_generation_id IS NOT NULL"
 rb_query "SELECT source_id, user_id, granted_quantity, remaining_quantity, expires_at FROM entitlement_grants WHERE source_type='order'"
 rb_query "SELECT source_id, grant_id, transaction_type, quantity, idempotency_key FROM entitlement_transactions WHERE source_type='order'"
 rb_query "SELECT COUNT(*) AS video_tasks FROM video_generations"
@@ -107,11 +123,11 @@ rb_query "SELECT COUNT(*) AS video_tasks FROM video_generations"
 
 ## Phase 9.3 支付到生成
 
-**计划于 2026-12-05 由维护者执行，所有场景均为 NOT RUN。** 先按本页配置 Clerk 开发账户、四个 Stripe Test Price、listener 和两端 `.dev.vars`。确认 `wrangler.video-local.jsonc` 与 `workers/video-worker/wrangler.jsonc` 指向同一份本地状态。首次运行 `pnpm video:local:init` 应只追加缺失迁移；运行 `pnpm db:preflight local` 核对 journal 末项 `0009_generation_entitlement_booking.sql`。沿用上面的目录种子与测试 Price 映射命令，用 `pnpm build:local:auth`、`pnpm video:dev --port 3001` 启动。记录两账户 `/api/me`、订单、流水、任务和输出资产基线。
+**计划于 2026-12-05 由维护者执行，所有场景均为 NOT RUN。** 先按本页配置 Clerk 开发账户、四个 Stripe Test Price、listener 和两端 `.dev.vars`。确认 `wrangler.video-local.jsonc` 与 `workers/video-worker/wrangler.jsonc` 指向同一份本地状态。首次运行 `pnpm video:local:init` 应只追加缺失迁移；运行 `pnpm db:preflight local` 核对 journal 末项 `0010_generation_purchase_recovery.sql`。沿用上面的目录种子与测试 Price 映射命令，用 `pnpm build:local:auth`、`pnpm video:dev --port 3001` 启动。记录两账户 `/api/me`、订单、流水、任务和输出资产基线。
 
 | 场景 | 操作与可观察结果 |
 | --- | --- |
-| A · Generate Once | A 在圣诞模板选图并登录，确认生成开关关闭时仍可检查支付回跳且无法创建任务。可用已有上传或 15 分钟本地图片草稿。完成 USD 1.99 的 Stripe 测试付款，等待已履约；返回模板、刷新、重开，确认找回同一权益。到生成验收窗口，上传或恢复原图，主动点 **Confirm generation**。两个标签同时确认应只有一个有效任务和一条初始 Outbox。余额前后相同。完成后检查同一任务、Output Asset、My Creations 播放及 Download。 |
+| A · Generate Once | A 在圣诞模板选图并登录。本地支付测试保持真实生成关闭。使用已有上传或 15 分钟本地图片草稿，完成 USD 1.99 的 Stripe 测试付款，等待已履约；返回模板、刷新、重开，确认找回同一权益。到生成验收窗口，上传或恢复原图，主动点 **Generate now**。两个标签同时确认应只有一个有效任务和一条初始 Outbox。余额前后相同。完成后检查同一任务、Output Asset、My Creations 播放及 Download。 |
 | B · Credits | 从模板选择 Buy credits，买 Starter，断开并恢复 listener 时先显示确认中，再从服务端看到余额增加 50。返回原模板，选图或恢复上传。主动点击 Generate with credits。按当前 13 Credits 报价，初始余额为零的 A 应剩 37。核对一条 consume 操作和对应 grant 的流水、一次任务提交和原作品入口，无单次权益占用。再登录 B，比对 Credits、订单、任务、作品及私有媒体。 |
 | C · 支付恢复 | 分别取消、输入测试拒绝卡、延迟及重投原订单签名事件。在第二标签、已关闭原标签及登录 B 的情况下打开结果页和原模板。A 应找回同一订单或 Checkout，未履约期间不生成，重投不补发。B 读取 A 的订单、任务和媒体应为 404。已上传且有效的原图可按所有者恢复；浏览器临时照片超过有效期或失去本标签的句柄后重新选图。 |
 | D · 生成恢复 | 用本地 HTTP fixture 模拟最后一份余额、同键重试、两键争用一个权益、拒绝、未知受理、R2 中断和 D1 登记中断。关闭 Web 或 Worker 开关时核对无新 Submit。已知失败只释放原权益或按账本结算一次。未知受理保留 Attempt，转存使用原 Request ID。恢复后只有一个已登记输出，重放成功不重复扣款。检查重新登录后的历史与下载。 |

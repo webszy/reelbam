@@ -32,7 +32,7 @@ describe('增量迁移形状', () => {
     assert.equal(sha256('drizzle/meta/0001_snapshot.json'), videoBusinessSnapshotHash)
   })
 
-  it('journal 追加到 0009，并保留原有条目', () => {
+  it('journal 追加到 0010，并保留原有条目', () => {
     const journal = JSON.parse(read('drizzle/meta/_journal.json')) as {
       version: string
       dialect: string
@@ -70,6 +70,7 @@ describe('增量迁移形状', () => {
     assert.equal(journal.entries[7]?.tag, '0007_output_availability')
     assert.equal(journal.entries[8]?.tag, '0008_stripe_checkout')
     assert.equal(journal.entries[9]?.tag, '0009_generation_entitlement_booking')
+    assert.equal(journal.entries[10]?.tag, '0010_generation_purchase_recovery')
     assert.deepEqual(journal.entries.map((entry: { tag: string }) => `${entry.tag}.sql`), migrationFiles())
   })
 

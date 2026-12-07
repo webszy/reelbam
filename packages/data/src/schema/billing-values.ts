@@ -28,6 +28,8 @@ export type OrderProductSnapshot = {
   readonly productKey: string
   readonly live?: boolean
   readonly checkoutOrigin?: string
+  readonly managedPayments?: boolean
+  readonly returnToTemplate?: boolean
   readonly providerPriceId?: string
   readonly providerProductId: string
 } & (

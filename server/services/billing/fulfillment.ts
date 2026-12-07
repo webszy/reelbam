@@ -1,6 +1,6 @@
 import type { Database } from '../../database/client'
 import type { EntitlementSnapshot, EntitlementSnapshotItem } from '../../types/billing'
-import { ensureImmutableOrderCreditGrant } from '@reelbam/data/credits/fulfillment'
+import { assessImmutableCreditFulfillment, ensureImmutableOrderCreditGrant, readFulfillment } from '@reelbam/data/credits/fulfillment'
 
 const PURCHASE_PERIOD_KEY = 'purchase'
 const MS_PER_DAY = 24 * 60 * 60 * 1000
@@ -223,4 +223,14 @@ export async function ensureOrderCreditFulfillment(
     return { ok: false, errorCode: assessment.errorCode }
   }
   return { ok: true }
+}
+
+/** A return-page read must never repair a missing grant or transaction. */
+export async function readPurchasedCredits(database: Database, order: Parameters<typeof buildExpectedOrderCreditFulfillment>[0]) {
+  const plan = buildExpectedOrderCreditFulfillment(order)
+  if (!plan.ok) return null
+  const facts = await readFulfillment(database, plan.fulfillment)
+  const verified = assessImmutableCreditFulfillment({ ...facts, expectedGrant: plan.fulfillment.grant,
+    expectedTransaction: plan.fulfillment.transaction })
+  return verified.ok ? facts.transaction!.quantity : null
 }

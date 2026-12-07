@@ -4,7 +4,9 @@ AI Christmas Snow Effect v1 在 `/templates/christmas-snow-effect` 接受一张�
 
 Cinematic Portrait v1 在 `/templates/cinematic-portrait` 复用同一链路。首次真实调用的授权、按原键恢复、成本对账和成片审查见 [Cinematic Portrait 单次 Preview 测试](CINEMATIC_PORTRAIT_SMOKE.md)。后续同模型模板可参照[模板新增指南](VIDEO_TEMPLATE_GUIDE.md)。
 
-单次订单对应 `video_generations.entitlement_order_id`。`submission_unknown`、`needs_review` 和 `storing` 继续占用权益。`video:review` 沿既有证据和租约完成原任务或终态失败结算。成功提交同时关联输出资产和 `generation_entitlements.consumed_generation_id`。供应商成本仍以 Attempt 为单位记录。
+单次订单对应 `video_generations.entitlement_order_id`。对已验签并履约的 Stripe Managed Payments，单次权益接受包含额外税额的实付总额。`submission_unknown`、`needs_review` 和 `storing` 继续占用权益。`video:review` 沿既有证据和租约完成原任务或终态失败结算。成功提交同时关联输出资产和 `generation_entitlements.consumed_generation_id`。供应商成本仍以 Attempt 为单位记录。模板权益摘要和原子预订共用冻结支付及模型参数的校验。页面在接受任务及任务终态后重读可用次数，保存输出和受理不明的任务继续使用原任务 ID 恢复。
+
+退款确认后，订单停止接受新的单次生成任务。在途任务沿已有流程结算。若最终成功，输出登记与异常消费标记在同一 D1 批次写入。按订单检查 `generation_purchase_refunds.used_generation_id` 可定位成功成片，再关联订单查询账户与模板。[核对查询](STRIPE_LOCAL_TEST.md)
 
 ## 从模板到作品
 

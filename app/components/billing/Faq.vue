@@ -10,7 +10,7 @@ const durationDays = listCreditPacks()[0]?.validityDays ?? 365
 const faqs = [
   {
     q: 'What are credits?',
-    a: 'Credits are the single balance you use to create videos on ReelBam. Every pack unlocks the same templates and AI models — larger packs simply hold more credits.',
+    a: 'Each purchase adds credits to your ReelBam balance. During the beta, only approved testers can spend credits on video generation.',
   },
   {
     q: 'How many credits does a video cost?',

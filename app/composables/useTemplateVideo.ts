@@ -12,14 +12,16 @@ async function creditRequestKey(slug: string, assetId: string) {
   return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export function useTemplateVideo(slug: string) {
-  const { user, credits, refresh: refreshBalance } = useVideoCredits()
+export function useTemplateVideo(slug: string, paymentOrder?: Ref<string>) {
+  const { user, guest, credits, refresh: refreshBalance } = useVideoCredits()
   const route = useRoute()
   const router = useRouter()
   const creationId = computed(() => typeof route.query.creation === 'string' ? route.query.creation : null)
+  const orderId = computed(() => paymentOrder?.value || (typeof route.query.order === 'string' ? route.query.order : ''))
   const pending = ref<PendingVideo | null>(null)
   const canDiscardPending = ref(false)
   const access = ref<GenerationAccess | null>(null)
+  const accessFailed = ref(false)
   const busy = ref(false)
   const error = ref('')
   const inputLocked = computed(() => busy.value || Boolean(pending.value || creationId.value))
@@ -30,9 +32,17 @@ export function useTemplateVideo(slug: string) {
   const storageKey = () => `reelbam:video:${user.value}:${slug}`
   let session = 0
   let quoteRequest = 0
+  const restoringPhoto = ref(false)
+  let photoRevision = 0
   let quoting = false
   let request: AbortController | undefined
 
+  async function restorePhoto(owner: string | null, previous?: string | null) {
+    const revision = ++photoRevision
+    restoringPhoto.value = true
+    try { await photo.restore(owner, previous, orderId.value) }
+    finally { if (revision === photoRevision) restoringPhoto.value = false }
+  }
   function savePending(value: PendingVideo) {
     const key = storageKey()
     writeDraft(key, value)
@@ -50,32 +60,51 @@ export function useTemplateVideo(slug: string) {
     const revision = ++quoteRequest
     const epoch = session
     if (!user.value || !request) return null
+    const requested = orderId.value
     quoting = true
+    accessFailed.value = false
     try {
-      const result = await $fetch('/api/video/access', { query: { template: slug, order: typeof route.query.order === 'string' ? route.query.order : undefined }, retry: 0,
+      const result = await $fetch('/api/video/access', { query: { template: slug, order: requested || undefined, image: photo.assetId.value || undefined }, retry: 0,
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(12000)]) })
-      if (epoch !== session || revision !== quoteRequest) return null
+      if (epoch !== session || revision !== quoteRequest || requested !== orderId.value) return null
+      const purchase = result.purchase
+      if (!guest.value && (purchase === undefined || (purchase && (!Number.isSafeInteger(purchase.availableCount)
+        || purchase.availableCount < 0 || (purchase.state === 'available' && purchase.availableCount === 0))))) {
+        throw new Error('Incomplete template entitlement state')
+      }
       if (access.value?.topUp && !result.topUp) void refreshBalance(true)
       access.value = result
-      if (result.purchase?.image && !photo.selected.value && !inputLocked.value) photo.restorePurchasedImage(result.purchase.image)
-      if (error.value === 'Could not check test availability. Please check again.') error.value = ''
+      if (result.purchase?.originalImageId
+        && result.purchase.originalImageId === photo.assetId.value && !result.purchase.image && !inputLocked.value) photo.selectImage(null)
+      if (result.purchase?.image && !restoringPhoto.value && !inputLocked.value
+        && (!orderId.value || orderId.value === result.purchase.orderId)
+        && (!photo.selected.value || (orderId.value && result.purchase.imageRequired))) photo.restorePurchasedImage(result.purchase.image)
+      if (error.value === 'Could not check generation availability. Please try again.') error.value = ''
       return result
     }
     catch {
-      if (epoch === session && revision === quoteRequest) { access.value = null; error.value = 'Could not check test availability. Please check again.' }
+      if (epoch === session && revision === quoteRequest && requested === orderId.value) { accessFailed.value = true; access.value = null; error.value = 'Could not check generation availability. Please try again.' }
       return null
     }
     finally { if (revision === quoteRequest) quoting = false }
   }
+  function reloadAccess() {
+    access.value = null
+    return quote()
+  }
   async function show(id: string, epoch: number, found: PendingVideo) {
     if (epoch !== session || pending.value?.key !== found.key || (creationId.value && creationId.value !== id)) return
-    await router.replace({ query: { ...route.query, creation: id } })
+    const query: typeof route.query = { ...route.query, creation: id }
+    delete query.order
+    delete query.checkout
+    await router.replace({ query, hash: route.hash })
     if (epoch !== session || pending.value?.key !== found.key) return
     if (router.currentRoute.value.query.creation !== id) {
       error.value = 'Your task was accepted. Recover the existing request to open it.'
       return
     }
     forgetPending()
+    void reloadAccess()
     void refreshBalance(true)
   }
   async function lookup(attempt: PendingVideo, epoch: number) {
@@ -104,7 +133,10 @@ export function useTemplateVideo(slug: string) {
       && current.purchase.orderId === funding.entitlementId && (current.enabled || current.reason === 'insufficient_credits')
     return current.enabled && (!!funding || (current.testCredits ?? 0) >= (current.creditCost ?? Infinity))
   }
-  async function start(choice?: GenerationFunding) {
+  async function start(choice?: GenerationFunding, signal?: AbortSignal) {
+    const savedFunding = pending.value?.funding
+    if (pending.value && choice && (savedFunding?.fundingSource !== choice.fundingSource
+      || (choice.fundingSource === 'generate_once' && savedFunding?.fundingSource === 'generate_once' && savedFunding.entitlementId !== choice.entitlementId))) return
     const funding = pending.value ? pending.value.funding : choice
     if (!user.value || busy.value || creationId.value || !canStart(access.value, funding) || (!pending.value && !photo.assetId.value)) return
     const epoch = session
@@ -117,14 +149,14 @@ export function useTemplateVideo(slug: string) {
       if (pending.value && await lookup(pending.value, epoch)) return
       if (epoch !== session || creationId.value) return
       const latest = await quote()
-      if (epoch !== session || !latest || !canStart(latest, funding) || creationId.value) return
+      if (signal?.aborted || epoch !== session || !latest || !canStart(latest, funding) || creationId.value) return
       if (!latest.quoteTag || latest.quoteTag !== displayedQuote || latest.creditCost !== displayedCost) { error.value = 'The price changed. Review the updated quote and confirm again.'; return }
       const asset = pending.value?.assetId ?? photo.assetId.value!
       // Two tabs confirming the same uploaded draft with Credits share one business key.
       const key = pending.value?.key ?? (funding?.fundingSource === 'credits'
         ? await creditRequestKey(slug, asset)
         : crypto.randomUUID())
-      if (epoch !== session || creationId.value) return
+      if (signal?.aborted || epoch !== session || creationId.value) return
       const attempt = pending.value ?? { key, assetId: asset, ...(funding ? { funding } : {}) }
       if (!savePending(attempt)) {
         error.value = 'Enable browser storage to save this request before starting generation.'
@@ -193,26 +225,35 @@ export function useTemplateVideo(slug: string) {
       request?.abort()
       request = new AbortController()
       access.value = null
+      accessFailed.value = false
       busy.value = false
       error.value = ''
       canDiscardPending.value = false
       pending.value = owner ? readDraft<PendingVideo>(storageKey()) : null
       const revision = session
-      void photo.restore(owner, previous).then(() => {
+      void restorePhoto(owner, previous).then(() => {
         if (owner && revision === session) void quote()
       })
       if (!owner) return
       if (!creationId.value && pending.value) void recover()
     }, { immediate: true, flush: 'sync' })
-    watch(() => route.query.order, () => { if (user.value) void quote() })
-    watch(() => !!access.value?.topUp || ['pending', 'confirming'].includes(access.value?.purchase?.state ?? ''), (waiting, _, cleanup) => {
+    watch(orderId, async (id) => {
+      const owner = user.value
+      if (!owner) return
+      if (id && !photo.selected.value && !inputLocked.value) await restorePhoto(owner)
+      if (owner === user.value && id === orderId.value) void quote()
+    })
+    watch(photo.assetId, () => {
+      if (!busy.value && (access.value?.purchase?.availableCount ?? 0) > 1) void quote()
+    })
+    watch(() => !creationId.value && !paymentOrder?.value && (!!access.value?.topUp || ['pending', 'confirming', 'reserved'].includes(access.value?.purchase?.state ?? '')), (waiting, _, cleanup) => {
       if (!waiting) return
       const timer = setInterval(() => { if (!document.hidden && !busy.value && !quoting) void quote() }, 5000)
       cleanup(() => clearInterval(timer))
     })
     watch(() => task.value?.status, (status) => {
       if (status === 'succeeded' && task.value) trackCreation('generation_result_viewed', slug, task.value.id)
-      if (status === 'succeeded' || status === 'failed') void quote()
+      if (status === 'succeeded' || status === 'failed') void reloadAccess()
     })
   })
   onBeforeUnmount(() => {
@@ -221,6 +262,6 @@ export function useTemplateVideo(slug: string) {
     window.removeEventListener('pageshow', refreshOnReturn)
     document.removeEventListener('visibilitychange', refreshOnReturn)
   })
-  return { ...photo, reset, access, user, credits, task, taskError, check: tracking.check, creationId, pending,
-    inputLocked, busy, error, start, recover, canDiscardPending, discardPending, quote }
+  return { ...photo, reset, access, accessFailed, user, credits, task, taskError, check: tracking.check, creationId, pending,
+    inputLocked, restoringPhoto, busy, error, refreshBalance, start, recover, canDiscardPending, discardPending, quote, reloadAccess }
 }

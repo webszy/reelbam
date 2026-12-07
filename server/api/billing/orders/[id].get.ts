@@ -2,14 +2,16 @@
  * Owner-scoped local order status for the billing return page.
  *
  * - Authenticated local user only (Clerk session via ensureLocalUser).
- * - Returns only local order id + local lifecycle status.
+ * - Reads fulfillment evidence and spendable balance without writing.
  * - Never contacts the processor; never derives state from URL query values.
  */
+import { getAvailableCredits } from '@reelbam/data/credits/spendable'
+import { readPurchasedCredits } from '../../../services/billing/fulfillment'
 import { and, eq } from 'drizzle-orm'
 import type { BillingOrderStatusResponse } from '../../../types/api'
 import { runDatabaseOperation } from '../../../database/client'
 import { billingOrders } from '../../../database/schema'
-import { findTemplatePurchase } from '../../../services/billing/template-purchase'
+import { findTemplatePurchase, generationPurchaseSlug } from '../../../services/billing/template-purchase'
 import { ensureLocalUser } from '../../../services/users'
 import {
   handleApiEnvelopeError,
@@ -49,6 +51,8 @@ export default defineEventHandler(
             status: billingOrders.status,
             provider: billingOrders.provider,
             snapshot: billingOrders.productSnapshot,
+            paidAt: billingOrders.paidAt,
+            entitlements: billingOrders.entitlementSnapshot,
             fulfilledAt: billingOrders.fulfilledAt,
           })
           .from(billingOrders)
@@ -71,18 +75,30 @@ export default defineEventHandler(
         }
       }
 
-      const slug = order.snapshot?.productType === 'single_generation' ? order.snapshot.templateSlug : undefined
+      const slug = order.snapshot?.productType === 'single_generation' ? generationPurchaseSlug(order.snapshot) : undefined
       const purchase = order.provider === 'stripe' && slug
         ? await runDatabaseOperation(event, db => findTemplatePurchase(db, localUser.id, slug, order.id)) : null
+      const scope = order.snapshot?.productType === 'single_generation' ? order.snapshot.generation : null
+      const credits = order.provider === 'stripe' && order.status === 'paid' && order.fulfilledAt && order.paidAt && order.snapshot?.productType === 'credit_pack'
+        ? await runDatabaseOperation(event, async (db) => {
+          const purchased = await readPurchasedCredits(db, { orderId: order.id, userId: localUser.id,
+            entitlementSnapshot: order.entitlements, paidAt: order.paidAt! })
+          return purchased === null ? null : { purchased, available: await getAvailableCredits(db, localUser.id, new Date()) }
+        }) : null
       return {
         success: true,
         data: {
           orderId: order.id,
           ...(purchase ? { generationState: purchase.state } : {}),
+          ...(credits ? { credits } : {}),
+          ...(purchase && scope && order.status === 'paid' && order.paidAt && order.fulfilledAt ? { generation: {
+            quantity: scope.successfulGenerations, durationSeconds: scope.resolvedParameters?.durationSeconds ?? null,
+            taskId: purchase.taskId, compatible: purchase.state === 'available',
+          } } : {}),
           status: order.status,
           fulfillment: order.provider === 'creem' ? 'legacy' : order.fulfilledAt ? 'fulfilled' : 'pending',
           productType: order.snapshot?.productType ?? null,
-          templateSlug: order.snapshot?.productType === 'single_generation' ? order.snapshot.templateSlug ?? null : order.snapshot?.returnTemplateSlug ?? null,
+          templateSlug: order.snapshot?.productType === 'single_generation' ? slug ?? null : order.snapshot?.returnTemplateSlug ?? null,
         },
       }
     }

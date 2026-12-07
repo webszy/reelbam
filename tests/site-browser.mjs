@@ -91,6 +91,174 @@ test('a signed-in Clerk callback returns to the exact destination even if its ro
   }
 })
 
+test('new and historical single-generation checkout returns show the order on its template without submitting a task', async t => {
+  const { page, writes } = await builtPage(t, false)
+  const slug = 'christmas-snow-effect', order = 'order-once-fixture'
+  const path = `/templates/${slug}?order=${order}`
+  await page.route('**/api/video/access?**', route => route.fulfill({ json: {
+    tester: true, enabled: true, uploadAllowed: true, purchase: { orderId: order, state: 'available', paymentStatus: 'paid', availableCount: 1 },
+  } }))
+  await page.route(`**/api/billing/orders/${order}`, route => route.fulfill({ json: {
+    success: true, data: { orderId: order, status: 'paid', fulfillment: 'fulfilled', generationState: 'available',
+      generation: { quantity: 1, durationSeconds: 5, taskId: null, compatible: true }, productType: 'single_generation', templateSlug: slug },
+  } }))
+  for (const landing of [path, `/pricing?order=${order}`]) {
+    await page.goto(origin + landing)
+    await page.waitForFunction(() => document.querySelector('#__nuxt')?.__vue_app__?.config.globalProperties.$nuxt.isHydrating === false)
+    await page.evaluate(() => { document.querySelector('#__nuxt').__vue_app__.config.globalProperties.$nuxt.payload.state['$svideo-session-user'] = 'buyer-fixture' })
+    await page.waitForURL(origin + '/templates/' + slug)
+    const dialog = page.getByRole('dialog', { name: 'Payment successful!' })
+    await dialog.getByRole('button', { name: 'Upload Photo' }).waitFor()
+    assert.equal(await dialog.locator('img').getAttribute('src'), `/assets/templates/${slug}/poster.jpg`)
+    await dialog.getByText('1 video generation · 5 seconds').waitFor()
+  }
+  await page.keyboard.press('Escape')
+  await page.waitForURL(origin + '/templates/' + slug)
+  await page.reload()
+  await page.waitForFunction(() => document.querySelector('#__nuxt')?.__vue_app__?.config.globalProperties.$nuxt.isHydrating === false)
+  await page.evaluate(() => { document.querySelector('#__nuxt').__vue_app__.config.globalProperties.$nuxt.payload.state['$svideo-session-user'] = 'buyer-fixture' })
+  assert.equal(await page.getByRole('dialog').count(), 0)
+  assert.deepEqual(writes, [])
+})
+
+test('credit return waits for ledger evidence in one dialog and continues without creating a task', async t => {
+  const { page, writes } = await builtPage(t, false)
+  const order = 'credit-order', slug = 'christmas-snow-effect'
+  const confirmed = Promise.withResolvers()
+  let reads = 0
+  await page.route(`**/api/billing/orders/${order}`, async route => {
+    const data = { orderId: order, templateSlug: slug, productType: 'credit_pack', status: 'paid', fulfillment: 'fulfilled' }
+    if (++reads > 1) {
+      await confirmed.promise
+      data.credits = { purchased: 50, available: 57 }
+    }
+    await route.fulfill({ json: { success: true, data } })
+  })
+  await page.goto(origin + `/templates/${slug}?order=${order}`)
+  await page.waitForFunction(() => document.querySelector('#__nuxt')?.__vue_app__?.config.globalProperties.$nuxt.isHydrating === false)
+  await page.evaluate(() => { document.querySelector('#__nuxt').__vue_app__.config.globalProperties.$nuxt.payload.state['$svideo-session-user'] = 'credit-buyer' })
+  const dialog = page.getByRole('dialog')
+  try {
+    await dialog.getByRole('button', { name: 'Confirming payment...' }).waitFor()
+    assert.ok(await dialog.getByRole('button', { name: 'Confirming payment...' }).isDisabled())
+    await dialog.evaluate(el => { el.dataset.initialDialog = 'yes' })
+  } finally { confirmed.resolve() }
+  await dialog.getByText('+50 Credits', { exact: true }).waitFor()
+  await dialog.getByText('57 Credits', { exact: true }).waitFor()
+  assert.equal(await dialog.getAttribute('data-initial-dialog'), 'yes')
+  await dialog.getByRole('button', { name: 'Continue Creating' }).click()
+  await page.waitForURL(origin + '/templates/' + slug)
+  assert.deepEqual(writes, [])
+})
+
+test('a signed-in buyer with a selected photo can open checkout while generation is off', async t => {
+  const { page, writes } = await builtPage(t, false)
+  const slug = 'christmas-snow-effect'
+  const order = '12345678-1234-4123-8123-123456789abc'
+  const checkoutUrl = 'https://checkout.stripe.com/c/pay/cs_test_fixture'
+  const intents = []
+  const releaseCheckout = Promise.withResolvers()
+  let paid = false, sessionOpen = false
+  await page.route('**/api/billing/credit-packs', route => route.fulfill({ json: { purchasable: [], templates: [slug] } }))
+  await page.route('**/api/video/access?**', route => route.fulfill({ json: {
+    checkoutOnly: true, tester: false, enabled: false, uploadAllowed: false,
+    purchase: paid ? { orderId: order, state: 'available', paymentStatus: 'paid', availableCount: 1, failedAttempts: 0 }
+      : sessionOpen ? { orderId: order, state: 'pending', paymentStatus: 'pending', availableCount: 0, resumeKey: 'verified-key' } : null,
+  } }))
+  await page.route('**/api/billing/checkout', async route => {
+    intents.push(route.request().postDataJSON())
+    if (intents.length === 1) {
+      await releaseCheckout.promise
+      return route.fulfill({ status: 503, json: { success: false, code: 'SERVICE_UNAVAILABLE' } })
+    }
+    sessionOpen = true
+    return route.fulfill({ json: { success: true, data: { orderId: order, checkoutUrl } } })
+  })
+  await page.route(`**/api/billing/orders/${order}`, route => route.fulfill({ json: { success: true,
+    data: { orderId: order, status: 'paid', fulfillment: 'fulfilled', productType: 'single_generation', templateSlug: slug,
+      generationState: 'available', generation: { quantity: 1, durationSeconds: 5, taskId: null, compatible: true } } } }))
+  await page.goto(origin)
+  await page.waitForFunction(() => document.querySelector('#__nuxt')?.__vue_app__?.config.globalProperties.$nuxt.isHydrating === false)
+  await page.evaluate(async slug => {
+    const { $nuxt, $router } = document.querySelector('#__nuxt').__vue_app__.config.globalProperties
+    Object.assign($nuxt.$config.public, { stripePaymentEnabled: true, clerkConfigured: true })
+    Object.assign($nuxt.payload.state, { '$svideo-session-user': 'buyer', '$svideo-session-ready': true })
+    window.open = () => null
+    await $router.push('/templates/' + slug)
+  }, slug)
+  await page.locator('input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: pngFixture() })
+  const buy = page.getByRole('button', { name: /Generate once/i })
+  try {
+    await Promise.all([page.waitForRequest('**/api/billing/checkout', { timeout: 10000 }), buy.click({ timeout: 10000 })])
+    assert.equal(await buy.isDisabled(), true)
+    assert.equal(await buy.getAttribute('aria-busy'), 'true')
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 850 })
+      const [button, ring] = await buy.evaluate(el => [el, el.querySelector('[aria-hidden=true]')].map(node => node.getBoundingClientRect().toJSON()))
+      assert.ok(ring?.width > 0 && ring.width === ring.height)
+      assert.ok(Math.abs(button.x + button.width / 2 - ring.x - ring.width / 2) < 1)
+      assert.ok(Math.abs(button.y + button.height / 2 - ring.y - ring.height / 2) < 1)
+    }
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    assert.equal(await buy.locator('[aria-hidden=true]').evaluate(el => getComputedStyle(el).animationName), 'spin')
+    assert.equal(await page.getByText('Preparing checkout…', { exact: true }).isVisible(), false)
+    await buy.evaluate(button => button.click())
+    assert.equal(intents.length, 1)
+  } finally {
+    releaseCheckout.resolve()
+  }
+  await page.getByText('Checkout could not be opened. Please try again.', { exact: true }).waitFor()
+  assert.equal(await buy.getAttribute('aria-busy'), null)
+  await buy.click()
+  const link = page.getByRole('link', { name: /Continue to Stripe Checkout/ })
+  await link.waitFor()
+  assert.equal(await link.getAttribute('href'), checkoutUrl)
+  assert.deepEqual(intents, [{ templateSlug: slug }, { templateSlug: slug }])
+  paid = true
+  await page.evaluate(order => document.querySelector('#__nuxt').__vue_app__.config.globalProperties.$router.replace({ query: { order } }), order)
+  await page.getByRole('dialog', { name: 'Payment successful!' }).getByRole('button', { name: 'Maybe later' }).click()
+  await page.getByText('You have 1 paid generation available.').waitFor()
+  assert.equal(await page.getByRole('button', { name: /Generate now.*Already paid · 1 generation/i }).isDisabled(), true)
+  assert.deepEqual(writes, [])
+})
+
+test('ordinary visits show paid quantity, require a photo and book only the selected entitlement', async t => {
+  const { page, writes } = await builtPage(t, false)
+  const slug = 'christmas-snow-effect', posts = []
+  const purchase = { state: 'available', orderId: 'paid-fixture', paymentStatus: 'paid', availableCount: 2, imageRequired: false }
+  await page.route('**/api/video/access?**', route => route.fulfill({ json: {
+    tester: true, enabled: true, uploadAllowed: true, creditCost: 13, availableCredits: 50, quoteTag: '"fixture"', purchase,
+  } }))
+  await page.route('**/api/me', route => route.fulfill({ json: { success: true, data: { credits: 50 } } }))
+  await page.route('**/api/video/assets?**', route => route.fulfill({ json: { assetId: 'img_fixture' } }))
+  await page.route('**/api/video/generations', route => {
+    posts.push(route.request().postDataJSON())
+    return route.fulfill({ json: { id: 'gen_fixture' } })
+  })
+  await page.route('**/api/video/generations/gen_fixture', route => route.fulfill({ json: { id: 'gen_fixture', templateSlug: slug, status: 'queued' } }))
+  await page.goto(origin)
+  await page.waitForFunction(() => document.querySelector('#__nuxt')?.__vue_app__?.config.globalProperties.$nuxt.isHydrating === false)
+  await page.evaluate(async slug => {
+    const { $nuxt, $router } = document.querySelector('#__nuxt').__vue_app__.config.globalProperties
+    Object.assign($nuxt.payload.state, { '$svideo-session-user': 'buyer', '$svideo-session-ready': true })
+    localStorage.setItem(`reelbam:payment-return:buyer:${slug}:old-order`, String(Date.now()))
+    await $router.push('/templates/' + slug)
+  }, slug)
+  await page.getByText('You have 2 paid generations available.').waitFor()
+  const primary = page.getByRole('button', { name: /Generate now.*Already paid · 2 generations/ })
+  assert.equal(await primary.isDisabled(), true)
+  await page.getByText('Upload a photo to use your paid generation.').waitFor()
+  assert.equal(await page.getByRole('dialog').count(), 0)
+  assert.equal(await page.getByText('Check existing order').count(), 0)
+  await page.locator('input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: pngFixture() })
+  await page.getByText('Use your paid generation at no additional cost.').waitFor()
+  assert.equal(await page.getByRole('button', { name: /Generate with credits.*13 Credits.*Balance: 50 Credits/ }).isEnabled(), true)
+  await primary.click()
+  await page.waitForURL(url => url.searchParams.get('creation') === 'gen_fixture')
+  assert.deepEqual(posts, [{ templateSlug: slug, imageAssetId: 'img_fixture', fundingSource: 'generate_once', entitlementId: purchase.orderId }])
+  assert.deepEqual(writes, [])
+})
+
 test('product routes, homepage slots, concept bookmarks, purchase actions and SEO in Chrome', { timeout: 120000 }, async t => {
   const { page, writes, errors } = await builtPage(t, false)
   async function visit(path, status = 200) {
@@ -123,6 +291,24 @@ test('product routes, homepage slots, concept bookmarks, purchase actions and SE
   await page.waitForFunction(() => document.querySelector('#__nuxt')?.__vue_app__ && !document.querySelector('#__nuxt').__vue_app__.config.globalProperties.$nuxt.isHydrating)
   await page.locator('input[type=file]').setInputFiles({ name: 'concept.png', mimeType: 'image/png', buffer: pngFixture() })
   await page.getByText('Image selected', { exact: true }).waitFor()
+  const replace = page.getByRole('button', { name: 'Replace', exact: true })
+  const remove = page.getByRole('button', { name: 'Remove', exact: true })
+  const tooltip = page.locator('[data-slot="content"] [data-slot="text"]')
+  for (const action of [replace, remove]) {
+    assert.equal(await action.innerText(), '')
+    const icon = action.locator('.iconify')
+    await page.waitForFunction(el => getComputedStyle(el).maskImage !== 'none', await icon.elementHandle())
+    await action.hover()
+    await tooltip.filter({ hasText: await action.getAttribute('aria-label') }).waitFor()
+  }
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), replace.click()])
+  await chooser.setFiles({ name: 'replacement.png', mimeType: 'image/png', buffer: pngFixture() })
+  await page.getByText('replacement.png', { exact: true }).waitFor()
+  await replace.focus()
+  await page.keyboard.press('Tab')
+  await tooltip.filter({ hasText: /^Remove$/ }).waitFor()
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Click to upload or drag and drop an image' }).waitFor()
   await visit('/demo_templates')
   await visit('/demo_templates?template=unknown-concept', 404)
   await visit('/templates')

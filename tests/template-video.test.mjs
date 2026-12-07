@@ -40,7 +40,7 @@ test('only the returning template can claim a guest photo and a different accoun
 })
 
 const flush = () => new Promise(setImmediate)
-const allow = { enabled: true, uploadAllowed: true, tester: true, creditCost: 13, quoteTag: '"quote-13"', testCredits: 26, reason: null }
+const allow = { purchase: null, enabled: true, uploadAllowed: true, tester: true, creditCost: 13, quoteTag: '"quote-13"', testCredits: 26, reason: null }
 function photo(name) { return { name, file: new File([name], name, { type: 'image/png' }), mimeType: 'image/png', sizeBytes: name.length } }
 function page(request, { storage = new Map(), owner = 'tester', query = {}, additional, replace = (route, query) => { route.query = query } } = {}) {
   const scope = effectScope()
@@ -457,6 +457,9 @@ test('Checkout waits for a purchase click, reuses its key after cancellation, an
   }
   const p = page(request, { storage, owner: null, additional: useBillingCheckout })
   const original = globalThis.navigateTo
+  const opened = []
+  const tab = { opener: p.win, location: { replace(url) { assert.equal(tab.opener, null); opened.push(url) } } }
+  p.win.open = (url, target) => { assert.equal(url, ''); assert.equal(target, '_blank'); return tab }
   globalThis.navigateTo = url => navigations.push(url)
   try {
     const intent = { templateSlug: 'christmas-snow-effect' }
@@ -471,20 +474,35 @@ test('Checkout waits for a purchase click, reuses its key after cancellation, an
     const result = { success: true, data: { orderId: 'order', checkoutUrl: 'https://checkout.stripe.com/c/pay/fixture' } }
     requests[0].resolve(result)
     await first
+    assert.deepEqual(opened, [result.data.checkoutUrl])
+    assert.deepEqual(navigations, [])
+    p.win.open = () => null
+    const originalKey = requests[0].options.headers['Idempotency-Key']
+    const blocked = p.extra.openCheckout(intent, undefined, originalKey)
+    await flush()
+    requests[1].resolve(result)
+    await blocked
+    assert.equal(p.extra.continuationUrl.value, result.data.checkoutUrl)
+    const finished = p.extra.openCheckout(intent)
+    await flush()
+    requests[2].resolve({ success: true, data: { orderId: 'order', checkoutUrl: '/pricing?order=order' } })
+    await finished
+    assert.deepEqual(navigations, ['/pricing?order=order'])
     const resumed = p.extra.openCheckout(intent)
     await flush()
     assert.equal(requests[1].options.headers['Idempotency-Key'], requests[0].options.headers['Idempotency-Key'])
     p.form.user.value = 'other'
-    requests[1].resolve(result)
+    requests[3].resolve(result)
     await resumed
-    assert.deepEqual(navigations, [result.data.checkoutUrl])
+    assert.deepEqual(opened, [result.data.checkoutUrl])
+    assert.equal(p.extra.continuationUrl.value, undefined)
     assert.equal(p.extra.message.value, '')
   } finally { p.close(); globalThis.navigateTo = original }
 })
 
 test('a recovered paid photo at zero Credits only starts after an explicit entitlement confirmation', async t => {
   const posts = []
-  const purchase = { orderId: 'paid-order', state: 'available', taskId: null, imageRequired: true, originalImageId: 'img_paid',
+  const purchase = { orderId: 'paid-order', state: 'available', availableCount: 1, paymentStatus: 'paid', taskStatus: null, taskId: null, imageRequired: true, originalImageId: 'img_paid',
     image: { id: 'img_paid', mimeType: 'image/png', sizeBytes: 1024 }, resumeKey: null }
   const { form, close } = page(async (path, options) => {
     if (path === '/api/video/access') return { ...allow, enabled: false, reason: 'insufficient_credits', availableCredits: 0, purchase }
@@ -498,3 +516,51 @@ test('a recovered paid photo at zero Credits only starts after an explicit entit
   await form.start({ fundingSource: 'generate_once', entitlementId: purchase.orderId })
   assert.deepEqual(posts, [{ templateSlug: 'christmas-snow-effect', imageAssetId: 'img_paid', fundingSource: 'generate_once', entitlementId: 'paid-order' }])
 })
+
+test('entitlement read failure or a missing purchase field requires retry and switching owner discards the old response', async t => {
+  let response = allow
+  const { form, close } = page(async path => {
+    assert.equal(path, '/api/video/access')
+    if (response instanceof Error) throw response
+    return response
+  })
+  t.after(close); await flush()
+  for (const failure of [new Error('offline'), { ...allow, purchase: undefined }]) {
+    response = failure
+    await form.quote()
+    assert.equal(form.accessFailed.value, true)
+    assert.equal(form.access.value, null)
+  }
+  const previous = Promise.withResolvers()
+  response = previous.promise
+  const stale = form.quote()
+  form.user.value = 'other'
+  response = allow
+  await flush()
+  previous.resolve({ ...allow, purchase: { state: 'available', availableCount: 2, orderId: 'old-owner' } })
+  await stale
+  assert.equal(form.accessFailed.value, false)
+  assert.equal(form.access.value.purchase, null)
+})
+
+for (const recorded of ['credits', 'generate_once']) {
+  test(`explicit funding cannot replay an unresolved ${recorded} request using the other button`, async t => {
+    const purchase = { orderId: 'paid-order', paymentStatus: 'paid', state: 'available', availableCount: 1, imageRequired: false }
+    const once = { fundingSource: 'generate_once', entitlementId: purchase.orderId }
+    const credits = { fundingSource: 'credits' }
+    const posts = []
+    const { form, close } = page(async (path, options) => {
+      if (path === '/api/video/access') return { ...allow, purchase }
+      if (path === '/api/video/assets') return { assetId: 'img_own' }
+      if (path.endsWith('/lookup')) return { id: null }
+      if (path === '/api/video/generations') { posts.push(options.body); throw new Error('lost reply') }
+      assert.fail(path)
+    })
+    t.after(close); await flush()
+    form.selectImage(photo('own.png')); await form.upload()
+    await form.start(recorded === 'credits' ? credits : once)
+    await form.start(recorded === 'credits' ? once : credits)
+    assert.equal(posts.length, 1)
+    assert.equal(posts[0].fundingSource, recorded)
+  })
+}

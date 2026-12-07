@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { getDatabase } from '../../database/client'
 import { processPaymentEvent } from '../../services/billing/webhook'
-import { checkoutEvent, stripeProvider } from '../../utils/zBilling/providers/stripe'
+import { checkoutEvent, refundEvent, stripeProvider } from '../../utils/zBilling/providers/stripe'
 import { AppError } from '../../utils/errors'
 
 export default defineEventHandler(async (event) => {
@@ -19,7 +19,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: error instanceof AppError ? 503 : 400, statusMessage: 'Webhook verification failed' })
   }
   if (verified.livemode !== provider.live) throw createError({ statusCode: 400, statusMessage: 'Environment mismatch' })
-  const facts = checkoutEvent(verified)
+  const facts = checkoutEvent(verified) ?? refundEvent(verified)
   if (facts && !await processPaymentEvent(getDatabase(event), facts, createHash('sha256').update(raw).digest('hex'), provider)) {
     throw createError({ statusCode: 409, statusMessage: 'Order requires reconciliation' })
   }

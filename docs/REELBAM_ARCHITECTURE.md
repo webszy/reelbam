@@ -19,9 +19,13 @@ Outbox → Queue → Video Worker → 持久化提交意图 → 供应商 → �
 
 ### 支付与权益
 
-Web Worker 以经过 Clerk 验证的内部用户创建订单。D1 唯一键 `(user_id, checkout_idempotency_key)` 识别同一购买意图。服务端从当前环境 D1 取得 Stripe Price 和权益，冻结金额、币种以及模板版本和参数。Stripe SDK 通过 fetch 创建 Hosted Checkout，并使用从订单 ID 派生的供应商幂等键。照片可留在当前账户的短期本机草稿内。
+Web Worker 以经过 Clerk 验证的内部用户创建订单。D1 唯一键 `(user_id, checkout_idempotency_key)` 识别同一购买意图。服务端从当前环境 D1 取得 Stripe Price 和权益，冻结金额、币种以及模板版本和参数。新订单在快照中记录 Managed Payments，由 Stripe 计算税费并选择支付方式。服务端按目录币种核对商品小计，另存含税实付金额。Stripe SDK 通过 fetch 创建 Hosted Checkout，并使用从订单 ID 派生的供应商幂等键。照片可留在当前账户的短期本机草稿内。
 
 Webhook 使用官方异步验签和 Web Crypto，按 Session、环境、实际 line item、金额、币种及付款状态核对。`billing_orders.status` 记录付款，`fulfilled_at` 记录履约完成。写入故障后，重投事件可继续发放。充值复用 grant 和 transaction 的订单唯一键，单次权益使用 `generation_entitlements.order_id` 主键。模板按服务端会话找回原订单和可用权益。用户确认后，任务的 `entitlement_order_id` 引用原权益；非失败任务上的部分唯一索引保护占用。选择 Credits 时按可花 grant 扣账。公共 Worker 沿冻结路由执行，成功登记输出时在同批次确认单次权益消费。明确失败通过既有终态结算释放原占用或返还 Credits。[本地验收](STRIPE_LOCAL_TEST.md)
+
+模板回跳使用同一个 PaymentResultModal。页面立即按订单 ID 启动有截止时间的只读查询。弹框展示条件来自当前账户的订单、单次权益或 Credits 流水。用户点击 Generate Now 后才复用模板的生成入口。普通访问按账户和模板查询权益总数及在途任务。关闭待确认弹框后，可在 Step 02 查询原订单。已关闭的成功结果按订单去重。来自 Pricing 的旧回跳也通过查单找到原模板。
+
+单次生成新订单将对应模板和订单号写入 Checkout 回跳地址。本地开发使用 loopback APP_URL、Stripe 测试模式并关闭真实生成时，可以独立完成支付和权益发放；生成 API 仍拒绝新任务。订单进入延迟付款确认后停止提供付款链接。模板展示恢复付款入口前，服务器向 Stripe 核实原 Session、付款状态、过期时间和 URL。生成失败的任务记录保留，用户再次进入同一模板可以使用原权益。首次成功退款（含部分退款）即取消一次不可拆分的生成权益。`generation_purchase_refunds` 按订单保存成功退款总额和币种，`used_generation_id` 非空的行即为异常消费记录。退款前已成功的任务，以及退款时在途、之后成功的任务，均关联到同一条记录。用订单 ID 可查到所属用户和冻结的模板。
 
 ### 目录和依赖
 

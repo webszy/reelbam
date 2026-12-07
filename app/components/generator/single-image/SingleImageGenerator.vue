@@ -7,6 +7,7 @@ import GenerationStatus from './GenerationStatus.vue'
 import GenerationResult from './GenerationResult.vue'
 import type {
   GeneratedVideoResult,
+  OnceActionState,
   GenerationFailureDetail,
   GenerationProgressDetail,
   GeneratorActionIntent,
@@ -23,12 +24,14 @@ const props = withDefaults(defineProps<{
   user?: GeneratorUserContext
   state?: GeneratorLifecycleState
   selectedImage?: SelectedInputImage | null
-  onceState?: 'available' | 'reserved' | 'consumed' | 'confirming' | 'pending'
+  onceState?: OnceActionState
+  availableCount?: number
   onceDisabled?: boolean
   creditsDisabled?: boolean
   quotedCredits?: number | null
   checkoutEnabled?: boolean
   checkoutBusy?: boolean
+  openingOnce?: boolean
   purchasesClosed?: boolean
   hidePurchaseActions?: boolean
   selectionScope?: string | null
@@ -44,6 +47,7 @@ const props = withDefaults(defineProps<{
   user: undefined,
   onceState: undefined,
   quotedCredits: null,
+  availableCount: 0,
   state: undefined,
   selectedImage: null,
   selectionScope: null,
@@ -59,6 +63,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'image-selected': [payload: { image: SelectedInputImage, file?: File }]
   'image-removed': []
+  'manage-once': []
   'use-sample-image': []
   'retry-upload': []
   'generate-with-credits': [payload: {
@@ -195,7 +200,7 @@ function focusUpload() {
   uploaderRef.value?.focusUploader()
 }
 
-defineExpose({ focusUpload })
+defineExpose({ focusUpload, openFileDialog: () => uploaderRef.value?.openFileDialog() })
 </script>
 
 <template>
@@ -273,25 +278,29 @@ defineExpose({ focusUpload })
           />
 
           <slot name="upload-action" />
-          <GenerationActions
-            v-if="videoTemplate && !hidePurchaseActions"
-            :closed="purchasesClosed"
-            :once-state="onceState" :once-disabled="onceDisabled" :credits-disabled="creditsDisabled"
-            :credits-cost="quotedCredits ?? videoTemplate.creditsCost"
-            :credits-available="videoTemplate.creditsAvailable"
-            :single-price="videoTemplate.singleGenerationPrice"
-            :user="user"
-            :has-ready-image="hasReadyImage"
-            :guest-image-selected="!!selectedImage?.file && uploadState === 'selected'"
-            :state="resolvedState"
-            :busy="isUploadingOrValidating || checkoutBusy"
-            @generate-with-credits="onGenerateWithCredits"
-            @generate-once="onGenerateOnce"
-            @buy-credits="onBuyCredits"
-            @sign-in="onSignIn"
-          />
-          <slot name="test-action" />
         </div>
+        <GenerationActions
+          v-if="videoTemplate && !hidePurchaseActions && (onceState || (!isCompleted && !activeTaskState))"
+          :closed="purchasesClosed"
+          :once-state="onceState" :available-count="availableCount" :once-disabled="onceDisabled" :credits-disabled="creditsDisabled"
+          :credits-cost="quotedCredits ?? videoTemplate.creditsCost"
+          :credits-available="videoTemplate.creditsAvailable"
+          :single-price="videoTemplate.singleGenerationPrice"
+          :user="user"
+          :has-ready-image="hasReadyImage"
+          :guest-image-selected="!!selectedImage?.file && uploadState === 'selected'"
+          :state="resolvedState"
+          :busy="isUploadingOrValidating || checkoutBusy || openingOnce"
+          :opening-once="openingOnce"
+          @generate-with-credits="onGenerateWithCredits"
+          @generate-once="onGenerateOnce"
+          @manage-once="emit('manage-once')"
+          @buy-credits="onBuyCredits"
+          @sign-in="onSignIn"
+        >
+          <template #payment-actions><slot name="payment-actions" /></template>
+        </GenerationActions>
+        <slot v-if="!isCompleted && !activeTaskState" name="test-action" />
       </div>
     </div>
   </section>

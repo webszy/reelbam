@@ -22,8 +22,12 @@ export function shouldPollCreation(status: CreationStatus) {
 export type GenerationFunding = { fundingSource: 'credits' } | { fundingSource: 'generate_once', entitlementId: string }
 
 export interface TemplatePurchase {
+  failedAttempts: number
   orderId: string
-  state: 'pending' | 'confirming' | 'available' | 'reserved' | 'consumed'
+  paymentStatus: 'paid' | 'pending'
+  availableCount: number
+  state: 'pending' | 'confirming' | 'available' | 'reserved' | 'consumed' | 'unavailable'
+  taskStatus: CreationStatus | null
   taskId: string | null
   image: { id: string, mimeType: string, sizeBytes: number } | null
   imageRequired: boolean
@@ -65,6 +69,7 @@ export function returnMessage(task: Creation) {
 }
 
 export interface GenerationAccess {
+  checkoutOnly?: boolean
   availableCredits?: number
   topUp?: { id: string, productKey: CreditPackKey, resumeKey: string | null } | null
   purchase?: TemplatePurchase | null

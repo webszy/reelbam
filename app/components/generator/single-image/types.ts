@@ -8,6 +8,8 @@ import type { CreationStatus } from '../../../../shared/creation'
 import type { SingleGenerationPriceConfig } from '../../../../shared/single-image-template'
 export type { SampleInputAsset, SingleGenerationPriceConfig, SingleImageInputConfig, SingleImageTemplateConfig, SingleImageGeneratorConfig, TemplateExamplePair, TemplateHowItWorksStep, TemplateImageRequirementsBlock, RelatedTemplateLinkItem, TemplateFaqItem, SingleImageTemplatePageData, SingleImageGenerationMode } from '../../../../shared/single-image-template'
 export type PublicGenerationStatus = CreationStatus
+export type OnceActionState = 'checking' | 'error' | 'purchase' | 'resume' | 'confirming' | 'fulfilling'
+  | 'available' | 'starting' | 'generating' | 'recovering' | 'unavailable'
 
 /**
  * Full 10-state UI lifecycle for Single Image Generator V2.

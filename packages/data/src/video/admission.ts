@@ -1,3 +1,4 @@
+import type { GenerationMode, GenerationParameters } from '@reelbam/video-contracts'
 import { and, eq, sql } from 'drizzle-orm'
 import type { Database } from '../client.ts'
 import { videoAssets } from '../schema/video.ts'
@@ -64,4 +65,31 @@ export function availableImage(userId: string, assetId: string, now: Date) {
 export async function hasBudget(database: Database, booking: AdmissionQuote, now: Date) {
   const row = await database.get<{ allowed: number }>(sql`select (${bookingAllowed(booking, now)}) as allowed`)
   return row?.allowed === 1
+}
+
+// Both the template read and the atomic booking use billing_orders AS o and generation_entitlements AS e.
+export function paidGenerationTerms(terms: {
+  templateId: string, templateVersion: number, modelId: string, providerModelId: string, revision: number,
+  mode: GenerationMode, parameters: Partial<GenerationParameters>,
+}) {
+  const scope = sql`json_extract(o.product_snapshot, '$.generation')`
+  const parameters = JSON.stringify(terms.parameters)
+  return sql`o.status = 'paid' and o.paid_at is not null and o.fulfilled_at is not null
+      and o.provider_order_id is not null and o.provider_checkout_id is not null
+      and (o.provider_paid_amount = o.amount or (json_extract(o.product_snapshot, '$.managedPayments') = 1
+        and o.provider_paid_amount > o.amount))
+      and e.template_id = ${terms.templateId}
+      and json_extract(o.product_snapshot, '$.productType') = 'single_generation'
+      and json_extract(${scope}, '$.successfulGenerations') = 1
+      and json_extract(${scope}, '$.templateId') = e.template_id
+      and json_extract(${scope}, '$.templateVersion') = ${terms.templateVersion}
+      and json_extract(${scope}, '$.modelId') = ${terms.modelId}
+      and coalesce(json_extract(${scope}, '$.providerModelId'), ${terms.providerModelId}) = ${terms.providerModelId}
+      and coalesce(json_extract(${scope}, '$.providerModelRevision'), ${terms.revision}) = ${terms.revision}
+      and json_extract(${scope}, '$.generationMode') = ${terms.mode}
+      and json_type(${scope}, '$.resolvedParameters') = 'object'
+      and not exists (select key,type,value from json_each(${scope}, '$.resolvedParameters')
+        except select key,type,value from json_each(${parameters}))
+      and not exists (select key,type,value from json_each(${parameters})
+        except select key,type,value from json_each(${scope}, '$.resolvedParameters'))`
 }

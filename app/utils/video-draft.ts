@@ -23,6 +23,31 @@ async function withPhotos<T>(operation: (store: IDBObjectStore) => IDBRequest<T>
   finally { db.close() }
 }
 
+type CheckoutAsset = { id: string, name: string, sizeBytes: number, mimeType: string, width?: number, height?: number }
+type CheckoutPhoto = { key: string, expires: number } & ({ photo: LoginPhoto } | { asset: CheckoutAsset })
+const returnPhotoKey = (owner: string, slug: string, order: string) => `return:${owner}:${slug}:${order}`
+
+// A noopener Checkout tab has its own sessionStorage. Keep its order-specific
+// photo in the same expiring IndexedDB store as the original checkout draft.
+export async function rememberCheckoutPhoto(owner: string, slug: string, order: string) {
+  const saved = JSON.parse(sessionStorage.getItem(`reelbam:photo:${owner}:${slug}`) ?? 'null')
+  if (!saved) return
+  const key = returnPhotoKey(owner, slug, order)
+  let record: CheckoutPhoto
+  if (typeof saved.photoKey === 'string' && saved.photoKey.startsWith(`checkout:${owner}:${slug}:`)) {
+    const photo = await readLoginPhoto(saved.photoKey)
+    if (!photo || photo.expires <= Date.now()) return
+    record = { key, expires: photo.expires, photo }
+  } else if (typeof saved.id === 'string' && /^img_[\w-]{1,100}$/.test(saved.id)) {
+    record = { key, expires: Date.now() + draftLifetime, asset: saved }
+  } else return
+  // A resumed checkout keeps its first photo.
+  await withPhotos(store => store.add(record))
+}
+export function readCheckoutPhoto(owner: string, slug: string, order: string): Promise<CheckoutPhoto | undefined> {
+  return withPhotos(store => store.get(returnPhotoKey(owner, slug, order)))
+}
+
 export function saveLoginPhoto(draft: LoginPhoto) { return withPhotos(store => store.put(draft)) }
 export function readLoginPhoto(key: string): Promise<LoginPhoto | undefined> { return withPhotos(store => store.get(key)) }
 export function takeLoginPhoto(key: string): Promise<LoginPhoto | undefined> {

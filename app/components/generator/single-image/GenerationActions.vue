@@ -2,14 +2,17 @@
 import {
   formatSinglePrice,
   type GeneratorActionIntent,
+  type OnceActionState,
   type GeneratorLifecycleState,
   type GeneratorUserContext,
   type SingleGenerationPriceConfig,
 } from './types'
 
 const props = withDefaults(defineProps<{
-  onceState?: 'available' | 'reserved' | 'consumed' | 'confirming' | 'pending'
+  onceState?: OnceActionState
+  availableCount?: number
   onceDisabled?: boolean
+  openingOnce?: boolean
   creditsDisabled?: boolean
   creditsCost: number
   creditsAvailable?: boolean
@@ -22,7 +25,8 @@ const props = withDefaults(defineProps<{
   busy?: boolean
 }>(), {
   user: undefined,
-  onceState: undefined,
+  onceState: 'purchase',
+  availableCount: 0,
   creditsAvailable: true,
   busy: false,
 })
@@ -30,6 +34,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'generate-with-credits': []
   'generate-once': []
+  'manage-once': []
   'buy-credits': []
   'sign-in': [intent: GeneratorActionIntent]
 }>()
@@ -49,7 +54,7 @@ const hasSufficientCredits = computed(() =>
 )
 
 const secondaryTitle = computed(() =>
-  (props.closed || !props.user || userCredits.value === null || hasSufficientCredits.value) ? 'Generate with credits' : 'Buy credits',
+  (props.availableCount > 0 || props.closed || !props.user || userCredits.value === null || hasSufficientCredits.value) ? 'Generate with credits' : 'Buy credits',
 )
 
 const secondaryBalanceText = computed(() => {
@@ -64,8 +69,33 @@ const secondaryBalanceText = computed(() => {
 const signInForImage = computed(() => props.user?.isAuthenticated === false && props.guestImageSelected)
 const inputLocked = computed(() => props.busy || !props.user || (!signInForImage.value && (props.closed || !props.hasReadyImage)))
 
+const quantity = computed(() => `${props.availableCount} ${props.availableCount === 1 ? 'generation' : 'generations'}`)
+const onceText = computed(() => {
+  switch (props.onceState) {
+    case 'checking': return ['Checking access...', 'Checking your paid generations']
+    case 'error': return ['Check availability', 'Retry entitlement lookup']
+    case 'resume': return ['Resume checkout', 'Complete your payment']
+    case 'confirming': return ['Payment confirming...', 'Awaiting confirmation']
+    case 'fulfilling': return ['Payment confirming...', 'Preparing your generation']
+    case 'available': return ['Generate now', `Already paid · ${quantity.value}`]
+    case 'starting': return ['Starting generation...', 'Using your paid generation']
+    case 'generating': return ['Generating...', 'Your video is on its way']
+    case 'recovering': return ['Check generation', 'Recover your existing task']
+    case 'unavailable': return ['Generation unavailable', 'Your purchase is saved']
+    default: return ['Generate once', singleAvailable.value ? formattedPrice.value : 'Unavailable']
+  }
+})
+const needsImage = computed(() => props.onceState === 'purchase' || props.onceState === 'available')
+const onceLocked = computed(() => props.onceDisabled || props.busy || !props.user
+  || ['checking', 'starting', 'confirming', 'fulfilling', 'unavailable'].includes(props.onceState)
+  || (needsImage.value && inputLocked.value) || (props.onceState === 'purchase' && !singleAvailable.value))
+
 function handleSinglePurchase() {
-  if (!props.user || inputLocked.value || props.onceDisabled || (!props.onceState && !singleAvailable.value)) return
+  if (!props.user || onceLocked.value) return
+  if (props.onceState !== 'purchase') {
+    emit('manage-once')
+    return
+  }
   if (!props.user.isAuthenticated) {
     emit('sign-in', 'single_purchase')
     return
@@ -74,7 +104,7 @@ function handleSinglePurchase() {
 }
 
 function handleCreditsAction() {
-  if (!props.user || inputLocked.value || props.creditsDisabled || !props.creditsAvailable) return
+  if (!props.user || inputLocked.value || props.creditsDisabled || !props.creditsAvailable || (props.availableCount > 0 && !hasSufficientCredits.value)) return
   if (!props.user.isAuthenticated) {
     emit('sign-in', 'buy_credits')
     return
@@ -95,6 +125,11 @@ function handleCreditsAction() {
         <span>GENERATE</span>
       </span>
     </div>
+
+    <p v-if="availableCount > 0" class="paid-notice" role="status">
+      <UIcon name="i-lucide-circle-check" class="paid-icon" aria-hidden="true" />
+      You have {{ availableCount }} paid {{ availableCount === 1 ? 'generation' : 'generations' }} available.
+    </p>
 
     <!-- Inline State Notice (when Sign In Required or Insufficient Credits preview state is active) -->
     <div v-if="state === 'sign_in_required'" class="state-notice" role="status">
@@ -118,21 +153,23 @@ function handleCreditsAction() {
       <button
         type="button"
         class="action-btn action-btn--primary"
-        :disabled="inputLocked || onceDisabled || (!onceState && !singleAvailable)"
+        :aria-busy="openingOnce || onceState === 'starting' || undefined"
+        :class="{ 'opening-checkout': openingOnce, 'paid-button': onceState === 'available' }"
+        :disabled="onceLocked"
         @click="handleSinglePurchase"
       >
         <span class="btn-top-line">
-          <span class="btn-label">{{ onceState === 'available' ? 'Confirm generation' : onceState === 'pending' || onceState === 'confirming' ? 'Payment confirming' : onceState === 'reserved' ? 'Generation reserved' : onceState === 'consumed' ? 'Generation complete' : 'Generate once' }}</span>
-          <span class="btn-amount">{{ onceState ? '' : singleAvailable ? formattedPrice : 'Unavailable' }}</span>
+          <span class="btn-label">{{ onceText[0] }}</span>
         </span>
-        <span class="btn-helper">{{ signInForImage ? 'Sign in to continue' : onceState === 'available' ? 'Use your paid entitlement' : onceState ? 'Existing order' : closed ? 'Purchases closed' : 'One-time payment' }}</span>
+        <span class="btn-helper">{{ onceText[1] }}</span>
+        <span v-if="openingOnce" aria-hidden="true" class="absolute inset-0 m-auto size-5 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" />
       </button>
 
       <!-- Secondary Button: Generate with credits (or Buy credits when insufficient) -->
       <button
         type="button"
         class="action-btn action-btn--secondary"
-        :disabled="inputLocked || creditsDisabled || !creditsAvailable"
+        :disabled="inputLocked || creditsDisabled || !creditsAvailable || (availableCount > 0 && !hasSufficientCredits)"
         @click="handleCreditsAction"
       >
         <span class="btn-top-line">
@@ -143,8 +180,12 @@ function handleCreditsAction() {
       </button>
     </div>
 
-    <p class="supporting-copy" :class="{ 'is-prompt': !hasReadyImage }">
-      <template v-if="closed || !user">
+    <slot name="payment-actions" />
+    <p v-if="onceState === 'purchase' || onceState === 'available'" class="supporting-copy" :class="{ 'is-prompt': !hasReadyImage }">
+      <template v-if="onceState === 'available'">
+        {{ hasReadyImage ? 'Use your paid generation at no additional cost.' : 'Upload a photo to use your paid generation.' }}
+      </template>
+      <template v-else-if="closed || !user">
         Generation is currently available to authorized testers.
       </template>
       <template v-else-if="!hasReadyImage">
@@ -277,6 +318,7 @@ function handleCreditsAction() {
 
 /* Primary Button: Always Brand Orange #F86A24 (Highest Visual Priority) */
 .action-btn--primary {
+  position: relative;
   border: 1px solid var(--brand-accent, #f86a24);
   background: var(--brand-accent, #f86a24);
   color: #101110;
@@ -307,6 +349,22 @@ function handleCreditsAction() {
 .action-btn--primary:disabled .btn-helper {
   color: rgb(16 17 16 / 68%);
 }
+
+.action-btn--primary[aria-busy="true"] {
+  background: var(--brand-accent, #f86a24);
+  color: #101110;
+  cursor: progress;
+}
+
+.action-btn--primary.opening-checkout :is(.btn-top-line, .btn-helper) {
+  opacity: 0;
+}
+
+.paid-notice { display: flex; align-items: center; gap: 7px; color: var(--subtle); font-size: 13px; }
+.paid-icon { color: var(--ui-success); flex: none; }
+.action-btn--primary.paid-button:disabled { background: color-mix(in srgb, var(--brand-accent) 86%, var(--surface)); color: var(--screen); }
+.action-btn--primary.paid-button:disabled .btn-helper { color: var(--screen); }
+.btn-helper { white-space: normal; }
 
 /* Secondary Button: Dark Background, Light Text, Fine Border */
 .action-btn--secondary {
