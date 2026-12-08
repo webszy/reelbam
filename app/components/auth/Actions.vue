@@ -20,5 +20,5 @@ const { open } = useLoginModal()
 </template>
 
 <style scoped>
-.nav-credits { white-space: nowrap; font-size: 12px; }
+.nav-credits { white-space: nowrap; font-size: 12px; color: var(--brand-accent); }
 </style>

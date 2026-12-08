@@ -502,7 +502,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   border: 1px solid rgb(245 243 237 / 15%);
   background: var(--surface, #191a18);
-  color: var(--paper, #f5f3ed);
+  color: var(--brand-accent);
   font: 600 12px/1 var(--sans, 'Exhibit Sans', sans-serif);
   font-variant-numeric: tabular-nums;
 }

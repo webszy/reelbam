@@ -48,7 +48,7 @@ export interface SingleImageInputConfig {
   /** Max file size in MB */
   readonly maxFileSizeMb: number
   /** Concise authorization & privacy notice tailored to this template type */
-  readonly uploadPrivacyNotice?: string
+  readonly uploadPrivacyNotice?: string | { readonly text: string, readonly faqId: string }
 }
 
 export interface SingleImageTemplateConfig extends SingleImageInputConfig {
@@ -105,8 +105,10 @@ export interface RelatedTemplateLinkItem {
 }
 
 export interface TemplateFaqItem {
+  readonly id: string
   readonly question: string
   readonly answer: string
+  readonly link?: { readonly text: string, readonly href: string }
 }
 
 export interface SingleImageTemplatePageData {

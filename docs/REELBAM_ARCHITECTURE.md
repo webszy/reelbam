@@ -56,7 +56,7 @@ Webhook 使用官方异步验签和 Web Crypto，按 Session、环境、实际 l
 | `/pricing` | 公开价格和充值入口，登录后可查询自己的购买结果 | canonical `/pricing`，带 `order` 为 `noindex, nofollow` | 是 |
 | `/login` | 公开登录或注册，Clerk 配置就绪后可完成会话与安全回跳 | `noindex, nofollow` | 是 |
 | `/my-creations` | 访客看到登录提示。本人的列表、筛选、详情、播放和下载需登录。`?creation=` 选定作品 | `noindex, nofollow` | 是 |
-| `/terms`、`/privacy`、`/refund-policy` | 本地开发呈现 v1.0 草稿；发布构建仅含未发布提示。[政策规范](legal/LEGAL_POLICY_SPEC.md) | `noindex, nofollow`，不进 sitemap | 页脚、登录、上传和购买入口 |
+| `/terms`、`/privacy`、`/refund-policy` | 本地开发呈现 v1.0 草稿；发布构建仅含未发布提示。[政策规范](legal/LEGAL_POLICY_SPEC.md) | `noindex, nofollow`，不进 sitemap | 页脚、登录、定价页及模板公共 FAQ。上传提示跳到本页隐私问答。 |
 | `/demo_templates?template={概念ID}` | 首页可达的概念展示和本地试选图。无参数保留默认概念书签，未知 ID 为 404 | `noindex` | 首页辅助入口 |
 | `/preview/single-image-generator` | 本地开发与显式 Preview 构建中的 UI 模拟器。生产路由图排除该页，Preview 另检查运行时开关 | HTTP 与 meta 均 `noindex, nofollow, noarchive`，正式导航无链接 | 否 |
 

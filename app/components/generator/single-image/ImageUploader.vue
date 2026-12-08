@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SingleImageInputConfig } from '~~/shared/single-image-template'
 import type {
   ImageUploadState,
   SampleInputAsset,
@@ -10,7 +11,7 @@ const props = withDefaults(defineProps<{
   requirements: readonly string[]
   supportedMimeTypes: readonly string[]
   maxFileSizeMb: number
-  privacyNotice?: string
+  privacyNotice?: SingleImageInputConfig['uploadPrivacyNotice']
   selectedImage?: SelectedInputImage | null
   /** External override or server upload status ('uploading' | 'upload_failed', etc.) */
   externalUploadState?: ImageUploadState | null
@@ -401,9 +402,12 @@ onBeforeUnmount(() => { selectionVersion++; revokeAllUrls() })
       <span>{{ errorMessage }}</span>
     </p>
 
-    <!-- Concise Authorization & Privacy Notice -->
     <p v-if="privacyNotice" class="privacy-line">
-      {{ privacyNotice }}
+      <template v-if="typeof privacyNotice === 'string'">{{ privacyNotice }}</template>
+      <template v-else>
+        <UIcon name="i-lucide-shield-check" class="privacy-icon" aria-hidden="true" />
+        <span>{{ privacyNotice.text }}&nbsp;<NuxtLink :to="{ path: $route.path, query: $route.query, hash: '#' + privacyNotice.faqId }">Learn more</NuxtLink></span>
+      </template>
     </p>
   </section>
 </template>
@@ -784,9 +788,16 @@ onBeforeUnmount(() => { selectionVersion++; revokeAllUrls() })
 
 .privacy-line {
   margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
   color: var(--muted, #a4a59b);
-  font: 450 11.5px/1.4 var(--sans, 'Exhibit Sans', sans-serif);
+  font: 450 12px/1.5 var(--sans, 'Exhibit Sans', sans-serif);
 }
+.privacy-icon { flex: none; width: 13px; height: 13px; align-self: flex-start; margin-top: 2px; }
+.privacy-icon + span { letter-spacing: -.035em; }
+.privacy-line a { color: inherit; text-decoration: underline; text-underline-offset: .16em; white-space: nowrap; }
+.privacy-line a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 
 .spin {
   animation: spin 900ms linear infinite;

@@ -223,6 +223,12 @@ const modalBusy = computed(() => acting.value || (modalState.value === 'once' &&
   onceAction.value === 'Generation unavailable' || onceAction.value === 'Checking availability...'
   || restoringPhoto.value || busy.value || uploadState.value === 'uploading'
 )))
+const generationDisclosure = 'Starting generation sends your photo to fal.ai to make your video.'
+const paymentMessage = computed(() => {
+  if (modalMessage.value || modalState.value !== 'once') return modalMessage.value
+  if (onceAction.value === 'Generate Now') return generationDisclosure
+  return onceAction.value === 'Generation unavailable' ? 'Your paid generation is saved for this template.' : ''
+})
 
 async function useCheckoutPhoto() {
   const order = purchase.value
@@ -264,17 +270,15 @@ onMounted(() => trackCreation('template_viewed', props.generator.slug))
   >
     <template #upload-action>
       <button v-if="access?.uploadAllowed && uploadState === 'selected'" type="button" class="test-action" :disabled="inputLocked || !!starting" @click="upload">Upload image</button>
-      <NuxtLink to="/privacy" class="inline-action" target="_blank" rel="noopener">How ReelBam handles uploaded photos</NuxtLink>
       <p v-if="notice" role="status">{{ notice }}</p>
     </template>
     <template #payment-actions>
       <div class="payment-actions">
-        <NuxtLink to="/refund-policy" class="inline-action" target="_blank" rel="noopener">Payment &amp; Refund Policy</NuxtLink>
         <button v-if="configured && returnOrder && !user && !checkingSession && !cancelled" type="button" class="inline-action" @click="login">Sign in to view your order</button>
-        <button v-if="purchase && ['resume', 'confirming', 'fulfilling'].includes(onceState)" type="button" class="inline-action" @click="payment.open(purchase.orderId)">Check existing order</button>
         <a v-if="continuationUrl && !openingOnce" :href="continuationUrl" target="_blank" rel="noopener noreferrer" class="inline-action">Continue to Stripe Checkout ↗</a>
         <p v-if="checkoutMessage && !openingOnce && !paying && (onceState === 'purchase' || onceState === 'resume' || access?.topUp)" role="status">{{ checkoutMessage }}</p>
         <p v-if="cancelled && onceState === 'resume'" role="status">You left checkout. You can resume your purchase here.</p>
+        <button v-if="purchase && ['resume', 'confirming', 'fulfilling'].includes(onceState)" type="button" class="order-lookup" @click="payment.open(purchase.orderId)">Check existing order</button>
         <button v-if="onceState === 'available' && purchase?.image && purchase.image.id !== assetId" type="button" class="inline-action" @click="useCheckoutPhoto">Use checkout photo</button>
         <span v-if="onceState === 'available' && (!access?.uploadAllowed || access.checkoutOnly)" role="status">Your paid generation is saved. Generation is currently unavailable.</span>
         <button v-if="(purchase?.availableCount ?? 0) > 0 && credits !== null && !sufficient && canBuyCredits && !access?.topUp" type="button" class="inline-action" :disabled="paying || !!starting" @click="buyCredits">Buy credits</button>
@@ -286,6 +290,7 @@ onMounted(() => trackCreation('template_viewed', props.generator.slug))
     </template>
     <template #test-action>
       <template v-if="access?.tester">
+        <p v-if="sourceImage && (access.enabled || canUseOnce)" class="generation-disclosure">{{ generationDisclosure }}</p>
         <button v-if="guest || pending" type="button" class="test-action" :disabled="busy || (!pending && (!access.enabled || !assetId))" @click="start()">
           {{ pending ? 'Confirm same request' : 'Generate in development' }}<template v-if="!pending || pending.funding?.fundingSource !== 'generate_once'"> · {{ access.creditCost }} Credits</template>
         </button>
@@ -300,7 +305,7 @@ onMounted(() => trackCreation('template_viewed', props.generator.slug))
   <PaymentResultModal
     :open="!!paymentOrder" :state="modalState" :order="details" :template="generator"
     :once-action="onceAction" :busy="modalBusy"
-    :message="modalMessage || (modalState === 'once' && onceAction === 'Generation unavailable' ? 'Your paid generation is saved for this template.' : '')" @close="payment.close" @primary="onPaymentAction" />
+    :message="paymentMessage" @close="payment.close" @primary="onPaymentAction" />
   <p v-if="error || taskError" role="alert">{{ error || taskError }}</p>
   <nav v-if="creationId || (guest && !access && error)" class="task-links" aria-label="Creation actions">
     <button v-if="!user && !checkingSession" type="button" @click="login">Sign in to view this creation</button>
@@ -314,6 +319,9 @@ onMounted(() => trackCreation('template_viewed', props.generator.slug))
 <style scoped>
 .payment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: .85rem; color: var(--subtle); }
 .payment-actions:empty { display: none; }
+.generation-disclosure { color: var(--muted); font: 450 12px/1.5 var(--sans); }
+.order-lookup { color: var(--muted); font: 500 13px/1.5 var(--sans); text-decoration: underline; text-underline-offset: .16em; }
+.order-lookup:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .task-links { display: flex; gap: 18px; justify-content: flex-end; margin-top: 12px; }
 .task-links button, .task-links a, .inline-action { color: var(--brand-accent); text-decoration: underline; }
 .test-action { justify-self: start; color: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; }

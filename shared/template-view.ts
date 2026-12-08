@@ -4,6 +4,7 @@ import type {
   SingleImageTemplatePageData,
 } from './single-image-template'
 import { formatProductPrice } from './billing-catalog'
+import { photoPrivacyNotice, sharedTemplateFaqs } from './template-faq'
 import { getTemplateBySlug, listPublishedTemplates, singleGenerationOffer, type PublicTemplate } from './templates'
 
 export interface TemplateSample {
@@ -50,7 +51,7 @@ export function resolveTemplateView(slug: string): TemplateView | undefined {
     ...imageGeneratorInput(template),
     uploadTitle: template.uploadTitle,
     generationMode: 'image-to-video',
-    uploadPrivacyNotice: 'Preview your photo here. Upload saves it privately on ReelBam. Starting a test sends it to fal.ai for animation.',
+    uploadPrivacyNotice: photoPrivacyNotice,
     previewPosterUrl: template.posterUrl,
     previewPosterSrcset: template.posterSrcset,
     previewVideoUrl: template.previewVideoUrl,
@@ -93,9 +94,10 @@ export function resolveTemplateView(slug: string): TemplateView | undefined {
         posterUrl: item.posterUrl, href: `/templates/${item.slug}`,
       })),
       faqs: [
-        { question: 'What kind of photo works best?', answer: 'Choose a clear, evenly lit photo with one subject in focus.' },
-        { question: 'Where does my photo go?', answer: 'Upload saves your photo in private storage. Starting a test sends it to fal.ai. Uploads expire after 24 hours. We keep photos longer while a task is running or under review. You can find your video in My Creations.' },
-        { question: 'How much will a video cost?', answer: `Authorized tests use ${creditCost} test Credits.${offer ? ` Generate once costs ${formatProductPrice(offer)} before tax${offer.onSale ? ' during the Christmas Sale' : ''}.` : ''}` },
+        { id: 'faq-photo-tips', question: 'What kind of photo works best?', answer: 'Choose a clear, evenly lit photo with one subject in focus.' },
+        { id: 'faq-photo-destination', question: 'Where does my photo go?', answer: 'Upload saves your photo in private storage. Starting a test sends it to fal.ai. Uploads expire after 24 hours. We keep photos longer while a task is running or under review. You can find your video in My Creations.' },
+        { id: 'faq-video-cost', question: 'How much will a video cost?', answer: `Authorized tests use ${creditCost} test Credits.${offer ? ` Generate once costs ${formatProductPrice(offer)} before tax${offer.onSale ? ' during the Christmas Sale' : ''}.` : ''}` },
+        ...sharedTemplateFaqs,
       ],
     },
   }

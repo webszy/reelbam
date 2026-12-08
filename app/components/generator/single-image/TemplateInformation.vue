@@ -5,7 +5,7 @@ import {
   type TemplateExamplePair,
 } from './types'
 
-defineProps<{
+const props = defineProps<{
   pageData: SingleImageTemplatePageData
   templateName: string
 }>()
@@ -16,6 +16,27 @@ const emit = defineEmits<{
 
 const activeExampleId = ref<string | null>(null)
 const videoRefs = new Map<string, HTMLVideoElement>()
+
+function openFaq(hash: string) {
+  const id = hash.slice(1)
+  if (!props.pageData.faqs?.some(item => item.id === id)) return
+  const item = document.getElementById(id)
+  if (item instanceof HTMLDetailsElement) {
+    item.open = true
+    item.querySelector('summary')?.focus({ preventScroll: true })
+  }
+}
+
+const router = useRouter()
+onMounted(() => openFaq(router.currentRoute.value.hash))
+if (import.meta.client) {
+  // Nuxt scrolls to the fragment after navigation, including repeat visits to the same URL.
+  const remove = router.afterEach((to, from) => {
+    if (to.path === from.path && to.hash && (to.hash !== from.hash || to.fullPath === from.fullPath)
+      && to.fullPath === router.currentRoute.value.fullPath) openFaq(to.hash)
+  })
+  onBeforeUnmount(remove)
+}
 
 function registerVideo(id: string, el: Element | ComponentPublicInstance | null) {
   if (el instanceof HTMLVideoElement) {
@@ -245,13 +266,13 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="faq-list">
-          <details v-for="item in pageData.faqs" :key="item.question" class="faq-item" name="template-faq">
+          <details v-for="item in pageData.faqs" :id="item.id" :key="item.id" class="faq-item" name="template-faq">
             <summary>
               <span>{{ item.question }}</span>
               <span class="faq-icon" aria-hidden="true" />
             </summary>
             <div class="faq-answer">
-              <p>{{ item.answer }}</p>
+              <p>{{ item.answer }} <NuxtLink v-if="item.link" :to="item.link.href" target="_blank" rel="noopener">{{ item.link.text }}</NuxtLink></p>
             </div>
           </details>
         </div>
@@ -665,8 +686,17 @@ onBeforeUnmount(() => {
 }
 
 .faq-item {
+  scroll-margin-top: 5rem;
   border-bottom: 1px solid rgb(245 243 237 / 12%);
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  :global(html:has(.faq-item[open] > summary:focus)) { scroll-behavior: smooth; }
+}
+
+.faq-item summary:focus-visible,
+.faq-answer a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.faq-answer a { text-decoration: underline; text-underline-offset: .16em; }
 
 .faq-item summary {
   display: flex;

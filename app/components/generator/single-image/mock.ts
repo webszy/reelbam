@@ -1,4 +1,5 @@
 import { DEFAULT_GENERATION_KEY, SINGLE_GENERATION_PRODUCTS } from '~~/shared/billing-catalog'
+import { photoPrivacyNotice, sharedTemplateFaqs } from '~~/shared/template-faq'
 import type {
   GeneratedVideoResult,
   GenerationFailureDetail,
@@ -61,7 +62,7 @@ export const MOCK_NEON_RAIN_WALK_TEMPLATE: SingleImageTemplateConfig = {
   ],
   supportedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
   maxFileSizeMb: 10,
-  uploadPrivacyNotice: 'Upload only photos you own or have permission to use. Images are processed solely to generate your video.',
+  uploadPrivacyNotice: photoPrivacyNotice,
   creditsCost: 13,
   creditsAvailable: true,
   singleGenerationPrice: {
@@ -179,21 +180,26 @@ export const MOCK_NEON_RAIN_WALK_PAGE_DATA: SingleImageTemplatePageData = {
   ],
   faqs: [
     {
+      id: 'faq-prompt',
       question: 'Do I need to write a prompt or configure AI settings?',
       answer: 'No. Lighting, rain reflections, camera movement, and timing are predefined by the Neon Rain Walk template. You only upload your image.',
     },
     {
+      id: 'faq-single-video',
       question: 'Can I generate just one video without buying a credit pack?',
       answer: 'Yes. Choose Generate once to purchase a single render on this template with one payment and no subscription.',
     },
     {
+      id: 'faq-sample-photo',
       question: 'Is the sample photo used for paid generation by default?',
       answer: 'No. Sample images illustrate how an input photo relates to the template output. Paid generation requires your own uploaded image.',
     },
     {
+      id: 'faq-task-retry',
       question: 'What happens if a generation task fails?',
       answer: 'If a task fails before completion, the page displays the failure status and shows a retry option when your server entitlement remains eligible.',
     },
+    ...sharedTemplateFaqs,
   ],
 }
 

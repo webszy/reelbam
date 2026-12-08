@@ -29,6 +29,8 @@ Cinematic Portrait v1 是一个配置示例。它把一张用户图片交给一�
 
 本地可运行 `pnpm test:template`、`pnpm test:unit`、`pnpm test:video-engine`。在 `workers/video-worker/test/engine-roundtrip.test.mjs` 已有的模板参数表中加入新配置，令公开 API、请求映射、扣费、恢复和私有成片路径一并经过本地回归。带系统 Chrome 与 Playwright 的环境再运行 `pnpm test:video-browser`。[端到端用例](../workers/video-worker/test/engine-roundtrip.test.mjs)
 
+模板生成页在 `shared/template-view.ts` 合并模板问答与 [公共 FAQ](../shared/template-faq.ts)。每条问答使用固定 ID，同一份问答数据用于服务端页面和 FAQ 结构化数据。上传提示的 Learn more 指向本页 `#faq-uploaded-photos`。仅本地预览图片的概念页沿用本地处理提示。
+
 ## 尚未接入的模型
 
 1. 从供应商官方 Schema 核对上游身份、输入、时长、能力、排队状态及输出形态，记录版本和核价日期。

@@ -212,10 +212,17 @@ test('a signed-in buyer with a selected photo can open checkout while generation
   await buy.click()
   const link = page.getByRole('link', { name: /Continue to Stripe Checkout/ })
   await link.waitFor()
+  const checkOrder = page.getByRole('button', { name: 'Check existing order' })
+  await checkOrder.waitFor()
+  await page.getByRole('link', { name: 'Learn more', exact: true }).click()
+  await page.locator('#faq-uploaded-photos[open]').waitFor()
+  assert.ok(await checkOrder.isEnabled())
+  assert.ok(await page.getByRole('button', { name: /Resume checkout/i }).isEnabled())
+  assert.ok(await page.getByText('photo.png', { exact: true }).isVisible())
   assert.equal(await link.getAttribute('href'), checkoutUrl)
   assert.deepEqual(intents, [{ templateSlug: slug }, { templateSlug: slug }])
   paid = true
-  await page.evaluate(order => document.querySelector('#__nuxt').__vue_app__.config.globalProperties.$router.replace({ query: { order } }), order)
+  await Promise.all([page.waitForRequest('**/api/billing/orders/' + order), checkOrder.click()])
   await page.getByRole('dialog', { name: 'Payment successful!' }).getByRole('button', { name: 'Maybe later' }).click()
   await page.getByText('You have 1 paid generation available.').waitFor()
   assert.equal(await page.getByRole('button', { name: /Generate now.*Already paid · 1 generation/i }).isDisabled(), true)
@@ -257,6 +264,67 @@ test('ordinary visits show paid quantity, require a photo and book only the sele
   await page.waitForURL(url => url.searchParams.get('creation') === 'gen_fixture')
   assert.deepEqual(posts, [{ templateSlug: slug, imageAssetId: 'img_fixture', fundingSource: 'generate_once', entitlementId: purchase.orderId }])
   assert.deepEqual(writes, [])
+})
+
+test('template FAQ anchors preserve the photo and query, open on repeat visits and respect motion preferences', async t => {
+  const { page, writes, errors } = await builtPage(t, false)
+  const hash = '#faq-uploaded-photos'
+  for (const [slug, width, motion] of [
+    ['christmas-snow-effect', 1280, 'no-preference'],
+    ['cinematic-portrait', 390, 'reduce'],
+  ]) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.emulateMedia({ reducedMotion: motion })
+    const url = origin + '/templates/' + slug + '?source=faq'
+    const deepLink = motion === 'reduce'
+    const response = await page.goto(deepLink ? url + hash : url)
+    assert.equal(response.status(), 200)
+    const ssrLinks = await page.evaluate(html => {
+      const doc = new DOMParser().parseFromString(html, 'text/html')
+      return Array.from(doc.querySelectorAll('.faq-answer a'), a => [a.textContent, a.getAttribute('href')])
+    }, await response.text())
+    assert.deepEqual(ssrLinks, [['Privacy Policy', '/privacy'], ['Terms of Service', '/terms'],
+      ['Payment & Refund Policy', '/refund-policy'], ['Payment & Refund Policy', '/refund-policy']])
+    const summary = page.locator(hash + ' summary')
+    if (deepLink) {
+      await page.locator(hash + '[open]').waitFor()
+      await summary.click()
+    }
+    await page.waitForFunction(() => document.querySelector('#__nuxt')?.__vue_app__?.config.globalProperties.$nuxt.isHydrating === false)
+    await page.locator('input[type=file]').setInputFiles({ name: 'kept.png', mimeType: 'image/png', buffer: pngFixture() })
+    const photo = page.getByRole('img', { name: 'Selected input: kept.png' })
+    const src = await photo.getAttribute('src')
+    const learn = page.getByRole('link', { name: 'Learn more', exact: true })
+    assert.equal(new URL(await learn.getAttribute('href'), url).href, url + hash)
+    assert.equal(await page.locator('#create a[href="/privacy"], #create a[href="/refund-policy"]').count(), 0)
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.privacy-icon')).maskImage !== 'none')
+    const layout = await learn.evaluate(a => {
+      const notice = a.closest('p')
+      const text = document.createRange()
+      text.selectNodeContents(a.previousSibling)
+      return {
+        copy: notice.innerText.replace(/\s+/g, ' ').trim(),
+        lineOffset: a.getBoundingClientRect().top - text.getClientRects()[0].top,
+        width: notice.clientWidth,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+      }
+    })
+    assert.equal(layout.copy, 'Photos are processed privately to generate your video. Learn more')
+    assert.ok(Math.abs(layout.lineOffset) < 2, JSON.stringify({ viewport: width, ...layout }))
+    assert.ok(layout.overflow <= 0)
+    await learn.focus()
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => document.activeElement?.matches('#faq-uploaded-photos[open] summary'))
+    await page.waitForFunction(() => {
+      const { top, bottom } = document.activeElement.getBoundingClientRect()
+      return top >= 0 && bottom <= innerHeight
+    })
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior), motion === 'reduce' ? 'auto' : 'smooth')
+    assert.equal(await photo.getAttribute('src'), src)
+    assert.equal(page.url(), url + hash)
+  }
+  assert.deepEqual(writes, [])
+  assert.deepEqual(errors, [])
 })
 
 test('product routes, homepage slots, concept bookmarks, purchase actions and SEO in Chrome', { timeout: 120000 }, async t => {
